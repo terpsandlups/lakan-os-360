@@ -27,9 +27,9 @@ etl/.venv/
 etl/venv/
 *.egg-info/
 
-# Planilhas / arquivos de carga locais pesados (opcional: descomente se não quiser versionar)
-# *.xlsx
-# *.zip
+# Planilhas / arquivos de carga locais pesados
+*.xlsx
+*.zip
 
 # Sistema operacional / IDEs
 .DS_Store

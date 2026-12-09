@@ -225,7 +225,7 @@ export function ListsPage({
       {/* Split Layout: Saved Lists (left) + Active List Workspace (right) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Saved Lists Column */}
-        <div className="space-y-2.5 lg:col-span-4">
+        <div className="min-w-0 space-y-2.5 lg:col-span-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
               Listas Salvas ({listasFiltradas.length})
@@ -308,7 +308,7 @@ export function ListsPage({
         </div>
 
         {/* Active List Detail Workspace */}
-        <div className="lg:col-span-8">
+        <div className="min-w-0 lg:col-span-8">
           {!activeLista ? (
             <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center dark:border-slate-800 dark:bg-surface-900">
               <ClipboardList className="h-8 w-8 text-slate-300 dark:text-slate-600" />

@@ -1,5 +1,5 @@
 import {
-  Activity,
+  BarChart3,
   ClipboardList,
   Layers,
   LogOut,
@@ -25,7 +25,7 @@ interface SidebarProps {
 const NAV_ITEMS: Array<{ id: ActiveTab; label: string; icon: typeof PackageSearch }> = [
   { id: 'catalogo', label: 'Catálogo de Produtos', icon: PackageSearch },
   { id: 'listas', label: 'Listas & Pedidos de Rebaixa', icon: ClipboardList },
-  { id: 'status', label: 'Status do Catálogo & Cargas ETL', icon: Activity },
+  { id: 'status', label: 'Dashboard & Saúde do Catálogo', icon: BarChart3 },
 ];
 
 export function Sidebar({
@@ -40,8 +40,8 @@ export function Sidebar({
 }: SidebarProps) {
   return (
     <>
-      {/* Desktop Narrow Icon-Only Sidebar (64px) */}
-      <aside className="hidden md:flex md:w-16 md:shrink-0 md:flex-col md:items-center md:justify-between md:border-r md:border-slate-200/80 md:bg-white md:py-4 dark:md:border-slate-800/80 dark:md:bg-surface-900">
+      {/* Desktop Narrow Icon-Only Sidebar (68px) */}
+      <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-[68px] md:shrink-0 md:flex-col md:items-center md:justify-between md:border-r md:border-slate-200/90 md:bg-white md:py-4 dark:md:border-slate-800/90 dark:md:bg-surface-900">
         <div className="flex flex-col items-center gap-5">
           {/* Logo */}
           <button
@@ -68,7 +68,7 @@ export function Sidebar({
                   onClick={() => onSelectTab(item.id)}
                   className={`group relative flex h-10 w-10 items-center justify-center rounded-xl transition ${
                     isActive
-                      ? 'bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400'
+                      ? 'bg-emerald-500/15 text-emerald-600 ring-1 ring-inset ring-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-400'
                       : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-surface-800 dark:hover:text-white'
                   }`}
                 >
@@ -180,8 +180,8 @@ export function Sidebar({
               : 'text-slate-500 dark:text-slate-400'
           }`}
         >
-          <Activity className="h-5 w-5" />
-          Status
+          <BarChart3 className="h-5 w-5" />
+          Dashboard
         </button>
       </nav>
     </>

@@ -8,6 +8,9 @@ import {
 } from '../lib/mockData';
 import type {
   CargaLog,
+  DashboardCatalogoData,
+  DashboardFiltrosState,
+  DashboardRankingItem,
   FiltrosCascata,
   FiltrosCatalogoState,
   MotivoRebaixa,
@@ -477,4 +480,263 @@ export async function carregarLogsCarga(demoMode = false): Promise<CargaLog[]> {
   }
 
   return (data ?? []) as CargaLog[];
+}
+
+export interface DashboardCatalogoResult {
+  data: DashboardCatalogoData;
+  latencyMs: number;
+}
+
+function isProdutoAtivo(p: Produto): boolean {
+  return Boolean(
+    p.ult_comp &&
+      (p.pr_venda ?? 0) > 0 &&
+      !(p.status_classif ?? '').toLowerCase().includes('inativ')
+  );
+}
+
+function isCompraAntiga90d(ultComp: string | null): boolean {
+  if (!ultComp) return false;
+  const parsed = new Date(`${ultComp.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const diffDays = (Date.now() - parsed.getTime()) / (1000 * 60 * 60 * 24);
+  return diffDays > 90;
+}
+
+function buildDemoRanking(
+  list: Produto[],
+  getKey: (p: Produto) => string,
+  extra?: (p: Produto) => { dpto?: string | null; grupo?: string | null }
+): DashboardRankingItem[] {
+  const buckets = new Map<
+    string,
+    {
+      nome: string;
+      dpto?: string | null;
+      grupo?: string | null;
+      total_skus: number;
+      skus_ativos: number;
+      skus_com_ean: number;
+      margemSum: number;
+      margemCount: number;
+      precoSum: number;
+      precoCount: number;
+    }
+  >();
+
+  for (const p of list) {
+    const key = getKey(p);
+    let b = buckets.get(key);
+    if (!b) {
+      const ex = extra ? extra(p) : {};
+      b = {
+        nome: key,
+        dpto: ex.dpto,
+        grupo: ex.grupo,
+        total_skus: 0,
+        skus_ativos: 0,
+        skus_com_ean: 0,
+        margemSum: 0,
+        margemCount: 0,
+        precoSum: 0,
+        precoCount: 0,
+      };
+      buckets.set(key, b);
+    }
+    b.total_skus += 1;
+    if (isProdutoAtivo(p)) b.skus_ativos += 1;
+    if (p.ean && p.ean.trim() !== '') b.skus_com_ean += 1;
+    if ((p.pr_venda ?? 0) > 0) {
+      b.precoSum += p.pr_venda!;
+      b.precoCount += 1;
+      if (p.margem !== null) {
+        b.margemSum += p.margem;
+        b.margemCount += 1;
+      }
+    }
+  }
+
+  return Array.from(buckets.values())
+    .sort((a, b) => b.total_skus - a.total_skus || a.nome.localeCompare(b.nome, 'pt-BR'))
+    .slice(0, 12)
+    .map((b) => ({
+      nome: b.nome,
+      dpto: b.dpto,
+      grupo: b.grupo,
+      total_skus: b.total_skus,
+      skus_ativos: b.skus_ativos,
+      skus_com_ean: b.skus_com_ean,
+      margem_media: b.margemCount > 0 ? Number((b.margemSum / b.margemCount).toFixed(2)) : null,
+      preco_medio: b.precoCount > 0 ? Number((b.precoSum / b.precoCount).toFixed(2)) : null,
+    }));
+}
+
+export async function carregarDashboardCatalogo(
+  filtros: DashboardFiltrosState,
+  demoMode = false
+): Promise<DashboardCatalogoResult> {
+  const start = performance.now();
+
+  if (demoMode || !supabase) {
+    const uniq = (arr: (string | null | undefined)[]) =>
+      Array.from(new Set(arr.filter((v): v is string => Boolean(v && v.trim())))).sort((a, b) =>
+        a.localeCompare(b, 'pt-BR')
+      );
+
+    const byDpto = demoProdutos.filter((p) => !filtros.dpto || p.dpto === filtros.dpto);
+    const byGrupo = byDpto.filter((p) => !filtros.grupo || p.grupo === filtros.grupo);
+    const bySub = byGrupo.filter((p) => !filtros.subgrupo || p.subgrupo === filtros.subgrupo);
+    const byMarca = bySub.filter((p) => !filtros.marca || p.marca === filtros.marca);
+
+    const filtered = demoProdutos.filter((p) => {
+      if (filtros.dpto && p.dpto !== filtros.dpto) return false;
+      if (filtros.grupo && p.grupo !== filtros.grupo) return false;
+      if (filtros.subgrupo && p.subgrupo !== filtros.subgrupo) return false;
+      if (filtros.marca && p.marca !== filtros.marca) return false;
+      if (filtros.fornec && p.fornec !== filtros.fornec) return false;
+      if (filtros.statusClassif && p.status_classif !== filtros.statusClassif) return false;
+
+      if (filtros.situacao === 'ativos' && !isProdutoAtivo(p)) return false;
+      if (filtros.situacao === 'sem_compra' && p.ult_comp !== null) return false;
+      if (filtros.situacao === 'sem_compra_90d' && !isCompraAntiga90d(p.ult_comp)) return false;
+      if (filtros.situacao === 'sem_preco' && (p.pr_venda ?? 0) > 0) return false;
+
+      const hasEan = Boolean(p.ean && p.ean.trim() !== '');
+      if (filtros.eanFiltro === 'com_ean' && !hasEan) return false;
+      if (filtros.eanFiltro === 'sem_ean' && hasEan) return false;
+
+      const validPrice = (p.pr_venda ?? 0) > 0;
+      const m = p.margem;
+      if (filtros.faixaMargem === 'negativa' && !(validPrice && m !== null && m < 0)) return false;
+      if (filtros.faixaMargem === 'baixa' && !(validPrice && m !== null && m >= 0 && m < 15))
+        return false;
+      if (filtros.faixaMargem === 'saudavel' && !(validPrice && m !== null && m >= 15 && m < 30))
+        return false;
+      if (filtros.faixaMargem === 'alta' && !(validPrice && m !== null && m >= 30)) return false;
+      if (filtros.faixaMargem === 'sem_margem' && !(m === null || !validPrice)) return false;
+
+      return true;
+    });
+
+    const comMargem = filtered.filter((p) => p.margem !== null && (p.pr_venda ?? 0) > 0);
+    const comPreco = filtered.filter((p) => (p.pr_venda ?? 0) > 0);
+    const comCusto = filtered.filter((p) => (p.custo_empresa ?? 0) > 0);
+
+    const neg = comMargem.filter((p) => (p.margem ?? 0) < 0).length;
+    const baixa = comMargem.filter((p) => (p.margem ?? 0) >= 0 && (p.margem ?? 0) < 15).length;
+    const saud = comMargem.filter((p) => (p.margem ?? 0) >= 15 && (p.margem ?? 0) < 30).length;
+    const alta = comMargem.filter((p) => (p.margem ?? 0) >= 30).length;
+    const semMarg = filtered.length - comMargem.length;
+
+    const datasCompra = filtered
+      .map((p) => p.ult_comp)
+      .filter((d): d is string => Boolean(d))
+      .sort();
+
+    const data: DashboardCatalogoData = {
+      kpis: {
+        total_skus: filtered.length,
+        total_skus_base: demoProdutos.length,
+        skus_ativos: filtered.filter(isProdutoAtivo).length,
+        skus_sem_compra: filtered.filter((p) => p.ult_comp === null).length,
+        skus_compra_antiga_90d: filtered.filter((p) => isCompraAntiga90d(p.ult_comp)).length,
+        skus_com_ean: filtered.filter((p) => Boolean(p.ean && p.ean.trim() !== '')).length,
+        skus_sem_preco: filtered.filter((p) => (p.pr_venda ?? 0) <= 0).length,
+        skus_margem_critica: comMargem.filter((p) => (p.margem ?? 0) < 15).length,
+        margem_media:
+          comMargem.length > 0
+            ? Number(
+                (comMargem.reduce((acc, p) => acc + (p.margem ?? 0), 0) / comMargem.length).toFixed(2)
+              )
+            : null,
+        preco_medio:
+          comPreco.length > 0
+            ? Number(
+                (comPreco.reduce((acc, p) => acc + (p.pr_venda ?? 0), 0) / comPreco.length).toFixed(2)
+              )
+            : null,
+        custo_medio:
+          comCusto.length > 0
+            ? Number(
+                (comCusto.reduce((acc, p) => acc + (p.custo_empresa ?? 0), 0) / comCusto.length).toFixed(2)
+              )
+            : null,
+        total_dptos: uniq(filtered.map((p) => p.dpto)).length,
+        total_grupos: uniq(filtered.map((p) => p.grupo)).length,
+        total_subgrupos: uniq(filtered.map((p) => p.subgrupo)).length,
+        total_marcas: uniq(filtered.map((p) => p.marca)).length,
+        total_fornecedores: uniq(filtered.map((p) => p.fornec)).length,
+        ultima_atualizacao: new Date().toISOString(),
+        ultima_compra_recente: datasCompra[datasCompra.length - 1] ?? null,
+      },
+      distribuicao_margem: [
+        { faixa: 'negativa', label: 'Negativa (< 0%)', quantidade: neg },
+        { faixa: 'baixa', label: 'Baixa (0% a 15%)', quantidade: baixa },
+        { faixa: 'saudavel', label: 'Saudável (15% a 30%)', quantidade: saud },
+        { faixa: 'alta', label: 'Alta (> 30%)', quantidade: alta },
+        { faixa: 'sem_margem', label: 'Sem margem / Preço 0', quantidade: semMarg },
+      ],
+      top_departamentos: buildDemoRanking(filtered, (p) => p.dpto?.trim() || 'Sem Departamento'),
+      top_grupos: buildDemoRanking(
+        filtered,
+        (p) => p.grupo?.trim() || 'Sem Grupo',
+        (p) => ({ dpto: p.dpto })
+      ),
+      top_subgrupos: buildDemoRanking(
+        filtered,
+        (p) => p.subgrupo?.trim() || 'Sem Subgrupo',
+        (p) => ({ grupo: p.grupo })
+      ),
+      top_marcas: buildDemoRanking(filtered, (p) => p.marca?.trim() || 'Sem Marca'),
+      top_fornecedores: buildDemoRanking(filtered, (p) => p.fornec?.trim() || 'Sem Fornecedor'),
+      alertas_margem: [...comMargem]
+        .sort((a, b) => (a.margem ?? 0) - (b.margem ?? 0))
+        .slice(0, 8)
+        .map((p) => ({
+          codigo: p.codigo,
+          descricao: p.descricao,
+          marca: p.marca,
+          dpto: p.dpto,
+          grupo: p.grupo,
+          pr_venda: p.pr_venda,
+          custo_empresa: p.custo_empresa,
+          margem: p.margem,
+          ult_comp: p.ult_comp,
+        })),
+      opcoes: {
+        dptos: uniq(demoProdutos.map((p) => p.dpto)),
+        grupos: uniq(byDpto.map((p) => p.grupo)),
+        subgrupos: uniq(byGrupo.map((p) => p.subgrupo)),
+        marcas: uniq(bySub.map((p) => p.marca)),
+        fornecedores: uniq(byMarca.map((p) => p.fornec)),
+        status_classifs: uniq(demoProdutos.map((p) => p.status_classif)),
+      },
+    };
+
+    return {
+      data,
+      latencyMs: Math.max(1, Math.round(performance.now() - start)),
+    };
+  }
+
+  const { data, error } = await supabase.rpc('dashboard_catalogo', {
+    p_dpto: filtros.dpto || null,
+    p_grupo: filtros.grupo || null,
+    p_subgrupo: filtros.subgrupo || null,
+    p_marca: filtros.marca || null,
+    p_fornec: filtros.fornec || null,
+    p_status_classif: filtros.statusClassif || null,
+    p_situacao: filtros.situacao || 'todos',
+    p_ean_filtro: filtros.eanFiltro || 'todos',
+    p_faixa_margem: filtros.faixaMargem || 'todas',
+  });
+
+  if (error) {
+    throw new Error(`Erro ao carregar dashboard do catálogo: ${error.message}`);
+  }
+
+  return {
+    data: data as DashboardCatalogoData,
+    latencyMs: Math.max(1, Math.round(performance.now() - start)),
+  };
 }

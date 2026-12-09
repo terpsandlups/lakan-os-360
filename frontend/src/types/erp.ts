@@ -89,6 +89,93 @@ export interface ResumoCatalogo {
   ultima_atualizacao: string | null;
 }
 
+export type SituacaoDashboard = 'todos' | 'ativos' | 'sem_compra' | 'sem_compra_90d' | 'sem_preco';
+export type EanFiltroDashboard = 'todos' | 'com_ean' | 'sem_ean';
+export type FaixaMargemDashboard = 'todas' | 'negativa' | 'baixa' | 'saudavel' | 'alta' | 'sem_margem';
+
+export interface DashboardFiltrosState {
+  dpto: string;
+  grupo: string;
+  subgrupo: string;
+  marca: string;
+  fornec: string;
+  statusClassif: string;
+  situacao: SituacaoDashboard;
+  eanFiltro: EanFiltroDashboard;
+  faixaMargem: FaixaMargemDashboard;
+}
+
+export interface DashboardKpis {
+  total_skus: number;
+  total_skus_base: number;
+  skus_ativos: number;
+  skus_sem_compra: number;
+  skus_compra_antiga_90d: number;
+  skus_com_ean: number;
+  skus_sem_preco: number;
+  skus_margem_critica: number;
+  margem_media: number | null;
+  preco_medio: number | null;
+  custo_medio: number | null;
+  total_dptos: number;
+  total_grupos: number;
+  total_subgrupos: number;
+  total_marcas: number;
+  total_fornecedores: number;
+  ultima_atualizacao: string | null;
+  ultima_compra_recente: string | null;
+}
+
+export interface DistribuicaoMargemItem {
+  faixa: Exclude<FaixaMargemDashboard, 'todas'>;
+  label: string;
+  quantidade: number;
+}
+
+export interface DashboardRankingItem {
+  nome: string;
+  dpto?: string | null;
+  grupo?: string | null;
+  total_skus: number;
+  skus_ativos: number;
+  skus_com_ean: number;
+  margem_media: number | null;
+  preco_medio: number | null;
+}
+
+export interface DashboardAlertaMargem {
+  codigo: number;
+  descricao: string;
+  marca: string | null;
+  dpto: string | null;
+  grupo: string | null;
+  pr_venda: number | null;
+  custo_empresa: number | null;
+  margem: number | null;
+  ult_comp: string | null;
+}
+
+export interface DashboardOpcoesFiltros {
+  dptos: string[];
+  grupos: string[];
+  subgrupos: string[];
+  marcas: string[];
+  fornecedores: string[];
+  status_classifs: string[];
+}
+
+export interface DashboardCatalogoData {
+  kpis: DashboardKpis;
+  distribuicao_margem: DistribuicaoMargemItem[];
+  top_departamentos: DashboardRankingItem[];
+  top_grupos: DashboardRankingItem[];
+  top_subgrupos: DashboardRankingItem[];
+  top_marcas: DashboardRankingItem[];
+  top_fornecedores: DashboardRankingItem[];
+  alertas_margem: DashboardAlertaMargem[];
+  opcoes: DashboardOpcoesFiltros;
+}
+
 export type SortField =
   | 'codigo'
   | 'descricao'

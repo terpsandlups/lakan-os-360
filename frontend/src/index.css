@@ -3,12 +3,45 @@
 @tailwind utilities;
 
 @layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+    min-height: 100vh;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* Tremor / shadcn-admin inspired crisp bordered panel (no subpixel border clipping) */
+  .lakan-card {
+    @apply min-w-0 rounded-2xl border border-slate-200/90 bg-white shadow-card-light dark:border-slate-800/90 dark:bg-surface-900 dark:shadow-card-dark;
+  }
+
+  .lakan-select {
+    @apply h-10 w-full min-w-0 truncate rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 text-xs font-medium text-slate-800 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700/80 dark:bg-surface-950 dark:text-slate-100 dark:focus:border-emerald-500 dark:focus:bg-surface-950;
   }
 }
 
@@ -28,11 +61,11 @@
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background-color: rgba(100, 116, 139, 0.4);
+  background-color: rgba(100, 116, 139, 0.45);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(100, 116, 139, 0.65);
+  background-color: rgba(100, 116, 139, 0.7);
 }
 
 /* html5-qrcode container cleanup */

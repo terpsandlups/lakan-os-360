@@ -471,7 +471,7 @@ export default function App() {
   const userEmail = demoMode ? 'modo-demo@lakan.local' : (session?.user?.email ?? 'Operador');
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-surface-950 dark:text-slate-100">
+    <div className="flex min-h-screen w-full overflow-x-clip bg-slate-50 text-slate-900 dark:bg-surface-950 dark:text-slate-100">
       {/* Sidebar (Desktop Narrow Icon-Only + Mobile Bottom Nav) */}
       <Sidebar
         activeTab={activeTab}
@@ -485,12 +485,12 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">
+      <div className="flex min-w-0 flex-1 flex-col pb-20 md:pb-0">
         {/* Sticky Top Header with Ctrl+K Global Search + Barcode Scanner */}
-        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-3 py-2.5 backdrop-blur-md sm:px-5 dark:border-slate-800/80 dark:bg-surface-900/90">
-          <div className="mx-auto flex max-w-[1600px] items-center gap-2.5">
+        <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 px-4 py-3 backdrop-blur-md sm:px-6 dark:border-slate-800/90 dark:bg-surface-900/95">
+          <div className="mx-auto flex w-full min-w-0 max-w-[1520px] items-center gap-3">
             {/* Search Input */}
-            <div className="relative flex-1">
+            <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 ref={searchInputRef}
@@ -572,7 +572,7 @@ export default function App() {
         )}
 
         {/* Workspace Container */}
-        <main className="mx-auto w-full max-w-[1600px] flex-1 p-3 sm:p-5">
+        <main className="mx-auto w-full min-w-0 max-w-[1520px] flex-1 px-4 py-5 sm:px-6 sm:py-6">
           {activeTab === 'catalogo' && (
             <div className="space-y-3.5">
               {/* Cascade Filters */}
@@ -684,6 +684,17 @@ export default function App() {
               onImportSuccess={() => {
                 setFiltros({ dpto: '', grupo: '', subgrupo: '', marca: '', apenasAtivos: false });
                 showToast('Catálogo atualizado com os dados importados!');
+              }}
+              onOpenInCatalog={(nextFiltros, nextSearch) => {
+                setFiltros({
+                  dpto: nextFiltros.dpto ?? '',
+                  grupo: nextFiltros.grupo ?? '',
+                  subgrupo: nextFiltros.subgrupo ?? '',
+                  marca: nextFiltros.marca ?? '',
+                  apenasAtivos: nextFiltros.apenasAtivos ?? false,
+                });
+                setSearchTerm(nextSearch ?? '');
+                setActiveTab('catalogo');
               }}
             />
           )}

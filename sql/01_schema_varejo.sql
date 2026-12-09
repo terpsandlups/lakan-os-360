@@ -94,6 +94,14 @@ CREATE INDEX IF NOT EXISTS idx_cad_produtos_marca
 CREATE INDEX IF NOT EXISTS idx_cad_produtos_ult_comp
   ON public.cad_produtos (ult_comp DESC NULLS LAST);
 
+CREATE INDEX IF NOT EXISTS idx_cad_produtos_fornec
+  ON public.cad_produtos (fornec)
+  WHERE fornec IS NOT NULL AND fornec <> '';
+
+CREATE INDEX IF NOT EXISTS idx_cad_produtos_status_classif
+  ON public.cad_produtos (status_classif)
+  WHERE status_classif IS NOT NULL AND status_classif <> '';
+
 -- ============================================================================
 -- TABELA: op_listas (Contagens, Pedidos de Rebaixa, Orçamentos e Auditorias)
 -- ============================================================================
@@ -406,6 +414,282 @@ AS $$
 $$;
 
 -- ============================================================================
+-- RPC: dashboard_catalogo
+-- Agregação analítica completa com filtros em cascata (Depto, Grupo, Subgrupo,
+-- Marca, Fornecedor, Status Classificação, Situação, EAN e Faixa de Margem)
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.dashboard_catalogo(
+  p_dpto           TEXT DEFAULT NULL,
+  p_grupo          TEXT DEFAULT NULL,
+  p_subgrupo       TEXT DEFAULT NULL,
+  p_marca          TEXT DEFAULT NULL,
+  p_fornec         TEXT DEFAULT NULL,
+  p_status_classif TEXT DEFAULT NULL,
+  p_situacao       TEXT DEFAULT 'todos',
+  p_ean_filtro     TEXT DEFAULT 'todos',
+  p_faixa_margem   TEXT DEFAULT 'todas'
+)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public
+AS $$
+  WITH base AS (
+    SELECT
+      p.codigo,
+      p.ean,
+      p.descricao,
+      p.marca,
+      p.dpto,
+      p.grupo,
+      p.subgrupo,
+      p.fornec,
+      p.status_classif,
+      p.pr_venda,
+      p.custo_empresa,
+      p.margem,
+      p.ult_comp,
+      p.atualizado_em,
+      (
+        p.ult_comp IS NOT NULL
+        AND coalesce(p.pr_venda, 0) > 0
+        AND coalesce(lower(p.status_classif), '') NOT LIKE '%inativ%'
+      ) AS is_ativo,
+      (p.ean IS NOT NULL AND btrim(p.ean) <> '') AS has_ean,
+      (p.ult_comp IS NOT NULL AND p.ult_comp < (CURRENT_DATE - INTERVAL '90 days')::date) AS is_compra_antiga
+    FROM public.cad_produtos p
+    WHERE (p_dpto IS NULL OR p.dpto = p_dpto)
+      AND (p_grupo IS NULL OR p.grupo = p_grupo)
+      AND (p_subgrupo IS NULL OR p.subgrupo = p_subgrupo)
+      AND (p_marca IS NULL OR p.marca = p_marca)
+      AND (p_fornec IS NULL OR p.fornec = p_fornec)
+      AND (p_status_classif IS NULL OR p.status_classif = p_status_classif)
+      AND (
+        coalesce(p_situacao, 'todos') = 'todos'
+        OR (
+          p_situacao = 'ativos'
+          AND p.ult_comp IS NOT NULL
+          AND coalesce(p.pr_venda, 0) > 0
+          AND coalesce(lower(p.status_classif), '') NOT LIKE '%inativ%'
+        )
+        OR (p_situacao = 'sem_compra' AND p.ult_comp IS NULL)
+        OR (
+          p_situacao = 'sem_compra_90d'
+          AND p.ult_comp IS NOT NULL
+          AND p.ult_comp < (CURRENT_DATE - INTERVAL '90 days')::date
+        )
+        OR (p_situacao = 'sem_preco' AND coalesce(p.pr_venda, 0) <= 0)
+      )
+      AND (
+        coalesce(p_ean_filtro, 'todos') = 'todos'
+        OR (p_ean_filtro = 'com_ean' AND p.ean IS NOT NULL AND btrim(p.ean) <> '')
+        OR (p_ean_filtro = 'sem_ean' AND (p.ean IS NULL OR btrim(p.ean) = ''))
+      )
+      AND (
+        coalesce(p_faixa_margem, 'todas') = 'todas'
+        OR (p_faixa_margem = 'negativa' AND p.margem IS NOT NULL AND coalesce(p.pr_venda, 0) > 0 AND p.margem < 0)
+        OR (p_faixa_margem = 'baixa' AND p.margem IS NOT NULL AND coalesce(p.pr_venda, 0) > 0 AND p.margem >= 0 AND p.margem < 15)
+        OR (p_faixa_margem = 'saudavel' AND p.margem IS NOT NULL AND coalesce(p.pr_venda, 0) > 0 AND p.margem >= 15 AND p.margem < 30)
+        OR (p_faixa_margem = 'alta' AND p.margem IS NOT NULL AND coalesce(p.pr_venda, 0) > 0 AND p.margem >= 30)
+        OR (p_faixa_margem = 'sem_margem' AND (p.margem IS NULL OR coalesce(p.pr_venda, 0) <= 0))
+      )
+  )
+  SELECT jsonb_build_object(
+    'kpis', (
+      SELECT jsonb_build_object(
+        'total_skus', count(*),
+        'total_skus_base', (SELECT count(*) FROM public.cad_produtos),
+        'skus_ativos', count(*) FILTER (WHERE is_ativo),
+        'skus_sem_compra', count(*) FILTER (WHERE ult_comp IS NULL),
+        'skus_compra_antiga_90d', count(*) FILTER (WHERE is_compra_antiga),
+        'skus_com_ean', count(*) FILTER (WHERE has_ean),
+        'skus_sem_preco', count(*) FILTER (WHERE coalesce(pr_venda, 0) <= 0),
+        'skus_margem_critica', count(*) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0 AND margem < 15),
+        'margem_media', round(avg(margem) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0)::numeric, 2),
+        'preco_medio', round(avg(pr_venda) FILTER (WHERE coalesce(pr_venda, 0) > 0)::numeric, 2),
+        'custo_medio', round(avg(custo_empresa) FILTER (WHERE coalesce(custo_empresa, 0) > 0)::numeric, 2),
+        'total_dptos', count(DISTINCT dpto) FILTER (WHERE dpto IS NOT NULL AND dpto <> ''),
+        'total_grupos', count(DISTINCT grupo) FILTER (WHERE grupo IS NOT NULL AND grupo <> ''),
+        'total_subgrupos', count(DISTINCT subgrupo) FILTER (WHERE subgrupo IS NOT NULL AND subgrupo <> ''),
+        'total_marcas', count(DISTINCT marca) FILTER (WHERE marca IS NOT NULL AND marca <> ''),
+        'total_fornecedores', count(DISTINCT fornec) FILTER (WHERE fornec IS NOT NULL AND fornec <> ''),
+        'ultima_atualizacao', max(atualizado_em),
+        'ultima_compra_recente', max(ult_comp)
+      )
+      FROM base
+    ),
+    'distribuicao_margem', (
+      SELECT jsonb_build_array(
+        jsonb_build_object('faixa', 'negativa', 'label', 'Negativa (< 0%)', 'quantidade', count(*) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0 AND margem < 0)),
+        jsonb_build_object('faixa', 'baixa', 'label', 'Baixa (0% a 15%)', 'quantidade', count(*) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0 AND margem >= 0 AND margem < 15)),
+        jsonb_build_object('faixa', 'saudavel', 'label', 'Saudável (15% a 30%)', 'quantidade', count(*) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0 AND margem >= 15 AND margem < 30)),
+        jsonb_build_object('faixa', 'alta', 'label', 'Alta (> 30%)', 'quantidade', count(*) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0 AND margem >= 30)),
+        jsonb_build_object('faixa', 'sem_margem', 'label', 'Sem margem / Preço 0', 'quantidade', count(*) FILTER (WHERE margem IS NULL OR coalesce(pr_venda, 0) <= 0))
+      )
+      FROM base
+    ),
+    'top_departamentos', coalesce((
+      SELECT jsonb_agg(row_to_json(t))
+      FROM (
+        SELECT
+          coalesce(nullif(dpto, ''), 'Sem Departamento') AS nome,
+          count(*)::int AS total_skus,
+          count(*) FILTER (WHERE is_ativo)::int AS skus_ativos,
+          count(*) FILTER (WHERE has_ean)::int AS skus_com_ean,
+          round(avg(margem) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0)::numeric, 2) AS margem_media,
+          round(avg(pr_venda) FILTER (WHERE coalesce(pr_venda, 0) > 0)::numeric, 2) AS preco_medio
+        FROM base
+        GROUP BY 1
+        ORDER BY total_skus DESC, nome ASC
+        LIMIT 12
+      ) t
+    ), '[]'::jsonb),
+    'top_grupos', coalesce((
+      SELECT jsonb_agg(row_to_json(t))
+      FROM (
+        SELECT
+          coalesce(nullif(grupo, ''), 'Sem Grupo') AS nome,
+          max(dpto) AS dpto,
+          count(*)::int AS total_skus,
+          count(*) FILTER (WHERE is_ativo)::int AS skus_ativos,
+          count(*) FILTER (WHERE has_ean)::int AS skus_com_ean,
+          round(avg(margem) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0)::numeric, 2) AS margem_media,
+          round(avg(pr_venda) FILTER (WHERE coalesce(pr_venda, 0) > 0)::numeric, 2) AS preco_medio
+        FROM base
+        GROUP BY 1
+        ORDER BY total_skus DESC, nome ASC
+        LIMIT 12
+      ) t
+    ), '[]'::jsonb),
+    'top_subgrupos', coalesce((
+      SELECT jsonb_agg(row_to_json(t))
+      FROM (
+        SELECT
+          coalesce(nullif(subgrupo, ''), 'Sem Subgrupo') AS nome,
+          max(grupo) AS grupo,
+          count(*)::int AS total_skus,
+          count(*) FILTER (WHERE is_ativo)::int AS skus_ativos,
+          count(*) FILTER (WHERE has_ean)::int AS skus_com_ean,
+          round(avg(margem) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0)::numeric, 2) AS margem_media,
+          round(avg(pr_venda) FILTER (WHERE coalesce(pr_venda, 0) > 0)::numeric, 2) AS preco_medio
+        FROM base
+        GROUP BY 1
+        ORDER BY total_skus DESC, nome ASC
+        LIMIT 12
+      ) t
+    ), '[]'::jsonb),
+    'top_marcas', coalesce((
+      SELECT jsonb_agg(row_to_json(t))
+      FROM (
+        SELECT
+          coalesce(nullif(marca, ''), 'Sem Marca') AS nome,
+          count(*)::int AS total_skus,
+          count(*) FILTER (WHERE is_ativo)::int AS skus_ativos,
+          count(*) FILTER (WHERE has_ean)::int AS skus_com_ean,
+          round(avg(margem) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0)::numeric, 2) AS margem_media,
+          round(avg(pr_venda) FILTER (WHERE coalesce(pr_venda, 0) > 0)::numeric, 2) AS preco_medio
+        FROM base
+        GROUP BY 1
+        ORDER BY total_skus DESC, nome ASC
+        LIMIT 12
+      ) t
+    ), '[]'::jsonb),
+    'top_fornecedores', coalesce((
+      SELECT jsonb_agg(row_to_json(t))
+      FROM (
+        SELECT
+          coalesce(nullif(fornec, ''), 'Sem Fornecedor') AS nome,
+          count(*)::int AS total_skus,
+          count(*) FILTER (WHERE is_ativo)::int AS skus_ativos,
+          count(*) FILTER (WHERE has_ean)::int AS skus_com_ean,
+          round(avg(margem) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0)::numeric, 2) AS margem_media,
+          round(avg(pr_venda) FILTER (WHERE coalesce(pr_venda, 0) > 0)::numeric, 2) AS preco_medio
+        FROM base
+        GROUP BY 1
+        ORDER BY total_skus DESC, nome ASC
+        LIMIT 12
+      ) t
+    ), '[]'::jsonb),
+    'alertas_margem', coalesce((
+      SELECT jsonb_agg(row_to_json(t))
+      FROM (
+        SELECT
+          codigo,
+          descricao,
+          marca,
+          dpto,
+          grupo,
+          pr_venda,
+          custo_empresa,
+          margem,
+          ult_comp
+        FROM base
+        WHERE margem IS NOT NULL
+          AND coalesce(pr_venda, 0) > 0
+        ORDER BY margem ASC, ult_comp DESC NULLS LAST
+        LIMIT 8
+      ) t
+    ), '[]'::jsonb),
+    'opcoes', jsonb_build_object(
+      'dptos', coalesce((
+        SELECT jsonb_agg(dpto ORDER BY dpto)
+        FROM (SELECT DISTINCT dpto FROM public.cad_produtos WHERE dpto IS NOT NULL AND dpto <> '') t
+      ), '[]'::jsonb),
+      'grupos', coalesce((
+        SELECT jsonb_agg(grupo ORDER BY grupo)
+        FROM (
+          SELECT DISTINCT grupo FROM public.cad_produtos
+          WHERE grupo IS NOT NULL AND grupo <> ''
+            AND (p_dpto IS NULL OR dpto = p_dpto)
+        ) t
+      ), '[]'::jsonb),
+      'subgrupos', coalesce((
+        SELECT jsonb_agg(subgrupo ORDER BY subgrupo)
+        FROM (
+          SELECT DISTINCT subgrupo FROM public.cad_produtos
+          WHERE subgrupo IS NOT NULL AND subgrupo <> ''
+            AND (p_dpto IS NULL OR dpto = p_dpto)
+            AND (p_grupo IS NULL OR grupo = p_grupo)
+        ) t
+      ), '[]'::jsonb),
+      'marcas', coalesce((
+        SELECT jsonb_agg(marca ORDER BY marca)
+        FROM (
+          SELECT DISTINCT marca FROM public.cad_produtos
+          WHERE marca IS NOT NULL AND marca <> ''
+            AND (p_dpto IS NULL OR dpto = p_dpto)
+            AND (p_grupo IS NULL OR grupo = p_grupo)
+            AND (p_subgrupo IS NULL OR subgrupo = p_subgrupo)
+        ) t
+      ), '[]'::jsonb),
+      'fornecedores', coalesce((
+        SELECT jsonb_agg(fornec ORDER BY fornec)
+        FROM (
+          SELECT fornec
+          FROM public.cad_produtos
+          WHERE fornec IS NOT NULL AND fornec <> ''
+            AND (p_dpto IS NULL OR dpto = p_dpto)
+            AND (p_grupo IS NULL OR grupo = p_grupo)
+            AND (p_subgrupo IS NULL OR subgrupo = p_subgrupo)
+            AND (p_marca IS NULL OR marca = p_marca)
+          GROUP BY fornec
+          ORDER BY count(*) DESC, fornec ASC
+          LIMIT 250
+        ) t
+      ), '[]'::jsonb),
+      'status_classifs', coalesce((
+        SELECT jsonb_agg(status_classif ORDER BY status_classif)
+        FROM (
+          SELECT DISTINCT status_classif FROM public.cad_produtos
+          WHERE status_classif IS NOT NULL AND status_classif <> ''
+        ) t
+      ), '[]'::jsonb)
+    )
+  );
+$$;
+
+-- ============================================================================
 -- SEGURANÇA: ROW LEVEL SECURITY (RLS) E PRIVILÉGIOS
 -- Bloqueia acesso anônimo (anon) protegendo custo_empresa, margem e operações.
 -- ============================================================================
@@ -423,6 +707,7 @@ REVOKE ALL ON public.op_cargas_log   FROM anon, public;
 REVOKE ALL ON FUNCTION public.buscar_produtos(TEXT, TEXT, TEXT, TEXT, INT, TEXT, BOOLEAN) FROM anon, public;
 REVOKE ALL ON FUNCTION public.listar_filtros_cascata(TEXT, TEXT, TEXT) FROM anon, public;
 REVOKE ALL ON FUNCTION public.resumo_catalogo() FROM anon, public;
+REVOKE ALL ON FUNCTION public.dashboard_catalogo(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) FROM anon, public;
 
 -- Concede acesso controlado apenas para usuários autenticados
 GRANT SELECT, INSERT, UPDATE ON public.cad_produtos TO authenticated;
@@ -433,6 +718,7 @@ GRANT SELECT, INSERT ON public.op_cargas_log TO authenticated;
 GRANT EXECUTE ON FUNCTION public.buscar_produtos(TEXT, TEXT, TEXT, TEXT, INT, TEXT, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.listar_filtros_cascata(TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.resumo_catalogo() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.dashboard_catalogo(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
 
 -- Políticas RLS: cad_produtos (leitura e importação para authenticated)
 DROP POLICY IF EXISTS "cad_produtos_select_authenticated" ON public.cad_produtos;
