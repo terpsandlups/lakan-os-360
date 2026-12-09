@@ -8,10 +8,8 @@ import {
   ScanLine,
   Search,
   ShoppingBasket,
-  Sparkles,
   Sun,
   X,
-  Zap,
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { useDebounce } from './hooks/useDebounce';
@@ -75,6 +73,7 @@ export default function App() {
     grupo: '',
     subgrupo: '',
     marca: '',
+    unidade: '',
     apenasAtivos: false,
   });
   const [opcoesFiltros, setOpcoesFiltros] = useState<FiltrosCascata>({
@@ -88,7 +87,6 @@ export default function App() {
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [loadingProdutos, setLoadingProdutos] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [sortField, setSortField] = useState<SortField>('ult_comp');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
 
@@ -176,7 +174,6 @@ export default function App() {
       .then((res) => {
         if (!active) return;
         setProdutos(res.produtos);
-        setLatencyMs(res.latencyMs);
       })
       .catch((err) => {
         if (!active) return;
@@ -353,7 +350,7 @@ export default function App() {
       setListas((prev) => [nova, ...prev]);
       setActiveListaId(nova.id);
       setActiveItens([]);
-      showToast(`Lista "${nova.titulo}" criada e ativada!`);
+      showToast(`Lista "${nova.titulo}" criada`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erro ao criar lista.');
     }
@@ -421,17 +418,16 @@ export default function App() {
       try {
         const res = await buscarProdutos(
           ean,
-          { dpto: '', grupo: '', subgrupo: '', marca: '', apenasAtivos: false },
+          { dpto: '', grupo: '', subgrupo: '', marca: '', unidade: '', apenasAtivos: false },
           10,
           demoMode
         );
         setProdutos(res.produtos);
-        setLatencyMs(res.latencyMs);
         if (res.produtos.length > 0) {
           setSelectedProduto(res.produtos[0]);
-          showToast(`EAN ${ean} localizado em ${res.latencyMs} ms!`);
+          showToast(`Código ${ean} localizado`);
         } else {
-          showToast(`Nenhum produto encontrado para o código ${ean}.`);
+          showToast(`Nenhum produto encontrado para ${ean}`);
         }
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Erro ao consultar EAN.');
@@ -563,11 +559,8 @@ export default function App() {
 
         {/* Demo Mode Banner */}
         {demoMode && (
-          <div className="border-b border-amber-500/20 bg-amber-500/10 px-4 py-1.5 text-center text-[11px] font-medium text-amber-800 dark:text-amber-300">
-            <Sparkles className="mr-1 inline h-3.5 w-3.5" />
-            <strong>Modo Demonstração ativo</strong> (10 SKUs simulados) — configure{' '}
-            <code className="font-mono">frontend/.env</code> e execute o ETL para consultar os
-            28.823 SKUs reais no Supabase.
+          <div className="border-b border-amber-500/20 bg-amber-500/10 px-4 py-1.5 text-center text-xs font-medium text-amber-800 dark:text-amber-300">
+            Ambiente de demonstração ativo.
           </div>
         )}
 
@@ -587,32 +580,23 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs text-slate-500 dark:text-slate-400">
                 <div className="flex items-center gap-2">
                   {loadingProdutos ? (
-                    <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Consultando catálogo...
+                      Carregando...
                     </span>
                   ) : (
                     <span>
-                      Exibindo <strong className="text-slate-900 dark:text-white">{produtos.length}</strong>{' '}
-                      {produtos.length === 1 ? 'produto' : 'produtos'}
+                      <strong className="font-semibold text-slate-900 dark:text-white">{produtos.length}</strong>{' '}
+                      {produtos.length === 1 ? 'resultado' : 'resultados'}
                       {debouncedTerm ? (
                         <>
                           {' '}
-                          para <span className="font-mono font-semibold">"{debouncedTerm}"</span>
+                          para <span className="font-mono font-medium">"{debouncedTerm}"</span>
                         </>
-                      ) : (
-                        ' (ordenados por compra mais recente)'
-                      )}
+                      ) : null}
                     </span>
                   )}
                 </div>
-
-                {latencyMs !== null && !loadingProdutos && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                    <Zap className="h-3 w-3" />
-                    {latencyMs} ms
-                  </span>
-                )}
               </div>
 
               {/* Error State */}
@@ -634,8 +618,7 @@ export default function App() {
                     Nenhum produto encontrado
                   </h3>
                   <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-slate-400">
-                    Tente ajustar os termos da busca, limpar os filtros em cascata ou verificar se a
-                    carga inicial do Excel já foi executada.
+                    Nenhum item corresponde aos filtros aplicados.
                   </p>
                 </div>
               ) : (
@@ -682,8 +665,15 @@ export default function App() {
             <StatusPage
               demoMode={demoMode}
               onImportSuccess={() => {
-                setFiltros({ dpto: '', grupo: '', subgrupo: '', marca: '', apenasAtivos: false });
-                showToast('Catálogo atualizado com os dados importados!');
+                setFiltros({
+                  dpto: '',
+                  grupo: '',
+                  subgrupo: '',
+                  marca: '',
+                  unidade: '',
+                  apenasAtivos: false,
+                });
+                showToast('Base atualizada');
               }}
               onOpenInCatalog={(nextFiltros, nextSearch) => {
                 setFiltros({
@@ -691,6 +681,7 @@ export default function App() {
                   grupo: nextFiltros.grupo ?? '',
                   subgrupo: nextFiltros.subgrupo ?? '',
                   marca: nextFiltros.marca ?? '',
+                  unidade: nextFiltros.unidade ?? '',
                   apenasAtivos: nextFiltros.apenasAtivos ?? false,
                 });
                 setSearchTerm(nextSearch ?? '');

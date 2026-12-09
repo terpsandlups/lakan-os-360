@@ -76,6 +76,7 @@ export interface FiltrosCatalogoState {
   grupo: string;
   subgrupo: string;
   marca: string;
+  unidade: '' | 'UN' | 'KG';
   apenasAtivos: boolean;
 }
 
@@ -92,6 +93,7 @@ export interface ResumoCatalogo {
 export type SituacaoDashboard = 'todos' | 'ativos' | 'sem_compra' | 'sem_compra_90d' | 'sem_preco';
 export type EanFiltroDashboard = 'todos' | 'com_ean' | 'sem_ean';
 export type FaixaMargemDashboard = 'todas' | 'negativa' | 'baixa' | 'saudavel' | 'alta' | 'sem_margem';
+export type UnidadeFiltroDashboard = 'todas' | 'UN' | 'KG';
 
 export interface DashboardFiltrosState {
   dpto: string;
@@ -103,6 +105,7 @@ export interface DashboardFiltrosState {
   situacao: SituacaoDashboard;
   eanFiltro: EanFiltroDashboard;
   faixaMargem: FaixaMargemDashboard;
+  unidade: UnidadeFiltroDashboard;
 }
 
 export interface DashboardKpis {
@@ -114,6 +117,8 @@ export interface DashboardKpis {
   skus_com_ean: number;
   skus_sem_preco: number;
   skus_margem_critica: number;
+  skus_unitarios?: number;
+  skus_pesaveis?: number;
   margem_media: number | null;
   preco_medio: number | null;
   custo_medio: number | null;

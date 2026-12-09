@@ -81,6 +81,7 @@ export async function buscarProdutos(
       if (filtros.grupo && p.grupo !== filtros.grupo) return false;
       if (filtros.subgrupo && p.subgrupo !== filtros.subgrupo) return false;
       if (filtros.marca && p.marca !== filtros.marca) return false;
+      if (filtros.unidade && (p.unidade ?? 'UN').toUpperCase() !== filtros.unidade) return false;
       if (filtros.apenasAtivos && (!p.ult_comp || (p.pr_venda ?? 0) <= 0)) return false;
 
       if (tokens.length > 0) {
@@ -116,6 +117,7 @@ export async function buscarProdutos(
     p_limite: limite,
     p_subgrupo: filtros.subgrupo || null,
     p_apenas_ativos: filtros.apenasAtivos,
+    p_unidade: filtros.unidade || null,
   });
 
   if (error) {
@@ -595,6 +597,8 @@ export async function carregarDashboardCatalogo(
       if (filtros.marca && p.marca !== filtros.marca) return false;
       if (filtros.fornec && p.fornec !== filtros.fornec) return false;
       if (filtros.statusClassif && p.status_classif !== filtros.statusClassif) return false;
+      if (filtros.unidade !== 'todas' && (p.unidade ?? 'UN').toUpperCase() !== filtros.unidade)
+        return false;
 
       if (filtros.situacao === 'ativos' && !isProdutoAtivo(p)) return false;
       if (filtros.situacao === 'sem_compra' && p.ult_comp !== null) return false;
@@ -643,6 +647,8 @@ export async function carregarDashboardCatalogo(
         skus_com_ean: filtered.filter((p) => Boolean(p.ean && p.ean.trim() !== '')).length,
         skus_sem_preco: filtered.filter((p) => (p.pr_venda ?? 0) <= 0).length,
         skus_margem_critica: comMargem.filter((p) => (p.margem ?? 0) < 15).length,
+        skus_unitarios: filtered.filter((p) => (p.unidade ?? 'UN').toUpperCase() !== 'KG').length,
+        skus_pesaveis: filtered.filter((p) => (p.unidade ?? 'UN').toUpperCase() === 'KG').length,
         margem_media:
           comMargem.length > 0
             ? Number(
@@ -729,6 +735,7 @@ export async function carregarDashboardCatalogo(
     p_situacao: filtros.situacao || 'todos',
     p_ean_filtro: filtros.eanFiltro || 'todos',
     p_faixa_margem: filtros.faixaMargem || 'todas',
+    p_unidade: filtros.unidade || 'todas',
   });
 
   if (error) {

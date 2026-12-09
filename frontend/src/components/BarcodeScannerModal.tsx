@@ -132,10 +132,10 @@ export function BarcodeScannerModal({ open, onClose, onScan }: BarcodeScannerMod
             </div>
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Leitor de Código de Barras (EAN)
+                Leitor de Código de Barras
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Aponte a câmera traseira para o código do produto
+                Posicione o código na área de leitura
               </p>
             </div>
           </div>
@@ -172,7 +172,7 @@ export function BarcodeScannerModal({ open, onClose, onScan }: BarcodeScannerMod
           <form onSubmit={handleManualSubmit} className="mt-4">
             <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
               <Keyboard className="h-3.5 w-3.5" />
-              Ou digite / bipe o EAN ou Código interno:
+              Código interno ou EAN
             </label>
             <div className="flex gap-2">
               <input

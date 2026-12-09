@@ -1,4 +1,4 @@
-import { CheckCircle2, Filter, RotateCcw } from 'lucide-react';
+import { CheckCircle2, RotateCcw } from 'lucide-react';
 import type { FiltrosCascata, FiltrosCatalogoState } from '../types/erp';
 
 interface CascadeFiltersProps {
@@ -10,7 +10,12 @@ interface CascadeFiltersProps {
 
 export function CascadeFilters({ opcoes, filtros, loading, onChange }: CascadeFiltersProps) {
   const hasAnyFilter = Boolean(
-    filtros.dpto || filtros.grupo || filtros.subgrupo || filtros.marca || filtros.apenasAtivos
+    filtros.dpto ||
+      filtros.grupo ||
+      filtros.subgrupo ||
+      filtros.marca ||
+      filtros.unidade ||
+      filtros.apenasAtivos
   );
 
   function handleDptoChange(dpto: string) {
@@ -53,18 +58,18 @@ export function CascadeFilters({ opcoes, filtros, loading, onChange }: CascadeFi
       grupo: '',
       subgrupo: '',
       marca: '',
+      unidade: '',
       apenasAtivos: false,
     });
   }
 
   return (
     <div className="lakan-card p-3.5 sm:p-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         {/* Departamento */}
         <div className="min-w-0">
-          <label className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            <Filter className="h-3 w-3 shrink-0" />
-            <span className="truncate">Departamento</span>
+          <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Departamento
           </label>
           <select
             value={filtros.dpto}
@@ -83,7 +88,7 @@ export function CascadeFilters({ opcoes, filtros, loading, onChange }: CascadeFi
 
         {/* Grupo */}
         <div className="min-w-0">
-          <label className="mb-1.5 block truncate text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
             Grupo
           </label>
           <select
@@ -103,7 +108,7 @@ export function CascadeFilters({ opcoes, filtros, loading, onChange }: CascadeFi
 
         {/* Subgrupo */}
         <div className="min-w-0">
-          <label className="mb-1.5 block truncate text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
             Subgrupo
           </label>
           <select
@@ -123,7 +128,7 @@ export function CascadeFilters({ opcoes, filtros, loading, onChange }: CascadeFi
 
         {/* Marca */}
         <div className="min-w-0">
-          <label className="mb-1.5 block truncate text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
             Marca
           </label>
           <select
@@ -141,19 +146,37 @@ export function CascadeFilters({ opcoes, filtros, loading, onChange }: CascadeFi
           </select>
         </div>
 
-        {/* Quick filter: Apenas Ativos */}
+        {/* Unidade */}
+        <div className="min-w-0">
+          <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Unidade
+          </label>
+          <select
+            value={filtros.unidade}
+            onChange={(e) =>
+              onChange({ ...filtros, unidade: e.target.value as '' | 'UN' | 'KG' })
+            }
+            className="lakan-select"
+          >
+            <option value="">Todas</option>
+            <option value="UN">UN (Unitário)</option>
+            <option value="KG">KG (Pesável)</option>
+          </select>
+        </div>
+
+        {/* Apenas Ativos */}
         <div className="flex min-w-0 flex-col justify-end">
           <button
             type="button"
             onClick={() => onChange({ ...filtros, apenasAtivos: !filtros.apenasAtivos })}
-            className={`flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+            className={`flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
               filtros.apenasAtivos
-                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                : 'border-slate-200/90 bg-slate-50/70 text-slate-600 hover:bg-slate-100 dark:border-slate-700/80 dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800'
+                ? 'border-emerald-600/50 bg-emerald-600/12 text-emerald-700 dark:text-emerald-300'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.1] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800'
             }`}
           >
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">Apenas Ativos</span>
+            <span className="truncate">Somente ativos</span>
           </button>
         </div>
 
@@ -163,10 +186,10 @@ export function CascadeFilters({ opcoes, filtros, loading, onChange }: CascadeFi
             type="button"
             disabled={!hasAnyFilter}
             onClick={handleReset}
-            className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 text-xs font-medium text-slate-600 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700/80 dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800"
+            className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/[0.1] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800"
           >
             <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">Limpar Filtros</span>
+            <span className="truncate">Limpar</span>
           </button>
         </div>
       </div>

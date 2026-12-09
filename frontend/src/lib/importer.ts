@@ -65,6 +65,57 @@ function cleanText(val: unknown): string | null {
   return s;
 }
 
+/**
+ * Classifica unidade de venda: KG apenas para itens pesáveis de balança;
+ * itens unitários com peso líquido (ex.: Nutella Pte 650g, bebidas 500ml) são sempre UN.
+ */
+export function normalizarUnidadeVenda(
+  descricao: string,
+  unidadeBruta: string | null,
+  ean: string | null,
+  pesoLiq: number | null,
+  dpto: string | null
+): 'KG' | 'UN' {
+  const desc = descricao.toUpperCase();
+  const cleanEan = (ean ?? '').trim();
+  const un = (unidadeBruta ?? '').trim().toUpperCase();
+  const dep = (dpto ?? '').trim();
+
+  const hasStandaloneKg =
+    /(?:^|[^A-Z0-9])(KG|QUILO)(?:$|[^A-Z0-9])/.test(desc) &&
+    !/[0-9]+(?:[.,][0-9]+)?\s*(KG|QUILO)(?:$|[^A-Z0-9])/.test(desc);
+  const hasGranel = /(?:^|[^A-Z0-9])GRANEL(?:$|[^A-Z0-9])/.test(desc);
+  const hasFixedUnitCue =
+    /(?:^|[^A-Z])(UN|UND|UNID|CADA|MACO|PCT\s*[0-9]|PTE\s*[0-9]|C\/[0-9]+)(?:[^A-Z0-9]|$)/.test(
+      desc
+    );
+
+  if ((hasStandaloneKg || hasGranel) && !hasFixedUnitCue) {
+    return 'KG';
+  }
+
+  const isPluOrNoEan = cleanEan === '' || cleanEan.length <= 7 || cleanEan.startsWith('2');
+  const hasFixedMeasure =
+    /[0-9]+(?:[.,][0-9]+)?\s*(G|GR|KG|ML|L|LT|UN|UND)(?:$|[^A-Z0-9])/.test(desc);
+  const hasPackTerm =
+    /(?:^|[^A-Z])(UN|UND|UNID|PCT|PTE|PT|CX|CAIXA|BDJ|BANDEJA|KIT|CADA|LTA|LATA|GFA|PET|FD|SC)(?:[^A-Z]|$)/.test(
+      desc
+    );
+
+  if (
+    (dep === 'Açougue' || dep === 'Peixaria') &&
+    isPluOrNoEan &&
+    (un === '' || un === 'KG') &&
+    (pesoLiq === null || pesoLiq === 0 || pesoLiq === 1) &&
+    !hasFixedMeasure &&
+    !hasPackTerm
+  ) {
+    return 'KG';
+  }
+
+  return 'UN';
+}
+
 function cleanNumber(val: unknown, decimals = 2): number | null {
   if (val === null || val === undefined || val === '') return null;
   if (typeof val === 'number') {
@@ -201,17 +252,22 @@ export async function importarArquivoCatalogo(
       continue;
     }
 
+    const ean = cleanEan(getVal('ean'));
+    const dpto = cleanText(getVal('dpto'));
+    const pesoLiq = cleanNumber(getVal('peso_liq'), 4);
+    const unidadeBruta = cleanText(getVal('unidade'));
+
     mapByCodigo.set(codigo, {
       codigo,
-      ean: cleanEan(getVal('ean')),
+      ean,
       descricao,
       descr_pdv: cleanText(getVal('descr_pdv')),
       marca: cleanText(getVal('marca')),
-      dpto: cleanText(getVal('dpto')),
+      dpto,
       grupo: cleanText(getVal('grupo')),
       subgrupo: cleanText(getVal('subgrupo')),
-      unidade: cleanText(getVal('unidade')),
-      peso_liq: cleanNumber(getVal('peso_liq'), 4),
+      unidade: normalizarUnidadeVenda(descricao, unidadeBruta, ean, pesoLiq, dpto),
+      peso_liq: pesoLiq,
       pr_venda: cleanNumber(getVal('pr_venda'), 2),
       custo_empresa: cleanNumber(getVal('custo_empresa'), 4),
       margem: cleanNumber(getVal('margem'), 4),

@@ -18,6 +18,7 @@ import {
   formatNumber,
   formatPercent,
   gerarResumoWhatsApp,
+  isPesavel,
   STATUS_LISTA_LABELS,
   TIPO_LISTA_LABELS,
 } from '../lib/formatters';
@@ -107,7 +108,7 @@ export function ListsPage({
     try {
       await navigator.clipboard.writeText(texto);
       setCopied(true);
-      onToast('Resumo formatado copiado para WhatsApp!');
+      onToast('Resumo copiado');
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       onToast('Não foi possível copiar para a área de transferência.');
@@ -119,21 +120,18 @@ export function ListsPage({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-            Contagens, Listas e Pedidos de Rebaixa
+          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Listas e Rebaixas
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Simule margens em tempo real, aprove rebaixas e compartilhe no WhatsApp ou CSV.
-          </p>
         </div>
 
         <button
           type="button"
           onClick={() => setShowNewForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
         >
           <Plus className="h-4 w-4" />
-          Nova Lista / Pedido
+          Nova Lista
         </button>
       </div>
 
@@ -143,8 +141,8 @@ export function ListsPage({
           onSubmit={handleCreate}
           className="rounded-xl border border-emerald-500/30 bg-white p-4 shadow-sm dark:bg-surface-900"
         >
-          <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-            Criar nova operação
+          <h2 className="mb-3 font-display text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+            Nova lista
           </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <div className="sm:col-span-2">
@@ -156,7 +154,7 @@ export function ListsPage({
                 required
                 value={titulo}
                 onChange={(e) => setTitulo(e.target.value)}
-                placeholder="Ex.: Pedido de Rebaixa — Frios e Laticínios"
+                placeholder="Nome da lista"
                 className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-surface-950 dark:text-white"
               />
             </div>
@@ -198,7 +196,7 @@ export function ListsPage({
                 type="text"
                 value={obs}
                 onChange={(e) => setObs(e.target.value)}
-                placeholder="Contexto operacional, corredor ou responsável..."
+                placeholder="Observações (opcional)"
                 className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-surface-950 dark:text-white"
               />
             </div>
@@ -216,7 +214,7 @@ export function ListsPage({
               type="submit"
               className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
             >
-              Salvar e Ativar
+              Salvar
             </button>
           </div>
         </form>
@@ -358,7 +356,7 @@ export function ListsPage({
                     ) : (
                       <MessageCircle className="h-3.5 w-3.5" />
                     )}
-                    {copied ? 'Copiado!' : 'WhatsApp'}
+                    {copied ? 'Copiado' : 'WhatsApp'}
                   </button>
 
                   <button
@@ -366,7 +364,7 @@ export function ListsPage({
                     disabled={itens.length === 0}
                     onClick={() => {
                       exportarListaCSV(activeLista, itens);
-                      onToast('CSV exportado!');
+                      onToast('CSV exportado');
                     }}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-45 dark:border-slate-700 dark:bg-surface-850 dark:text-slate-200"
                   >
@@ -417,8 +415,7 @@ export function ListsPage({
               {/* Items Table */}
               {itens.length === 0 ? (
                 <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-                  Nenhum SKU nesta lista ainda. Volte ao <strong>Catálogo</strong> e clique em{' '}
-                  <span className="font-mono font-bold">+</span> para adicionar itens.
+                  Nenhum item adicionado a esta lista.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -456,19 +453,24 @@ export function ListsPage({
                             </td>
 
                             <td className="px-2 py-2.5 text-right">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0.001"
-                                defaultValue={item.quantidade}
-                                onBlur={(e) => {
-                                  const v = Number(e.target.value);
-                                  if (v > 0 && v !== item.quantidade) {
-                                    void onUpdateItem(item.id, { quantidade: v });
-                                  }
-                                }}
-                                className="w-16 rounded border border-slate-200 bg-slate-50 px-1.5 py-1 text-right font-mono text-xs font-semibold outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-surface-950"
-                              />
+                              <div className="inline-flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  step={isPesavel(item.produto?.unidade) ? '0.001' : '1'}
+                                  min={isPesavel(item.produto?.unidade) ? '0.001' : '1'}
+                                  defaultValue={item.quantidade}
+                                  onBlur={(e) => {
+                                    const v = Number(e.target.value);
+                                    if (v > 0 && v !== item.quantidade) {
+                                      void onUpdateItem(item.id, { quantidade: v });
+                                    }
+                                  }}
+                                  className="w-16 rounded border border-slate-200 bg-slate-50 px-1.5 py-1 text-right font-mono text-xs font-semibold outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-surface-950"
+                                />
+                                <span className="font-mono text-[10px] text-slate-400">
+                                  {isPesavel(item.produto?.unidade) ? 'KG' : 'UN'}
+                                </span>
+                              </div>
                             </td>
 
                             <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono text-slate-500 dark:text-slate-400">

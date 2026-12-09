@@ -14,8 +14,9 @@ import {
 import {
   calcularMargemProjetada,
   formatCurrency,
-  formatNumber,
+  formatPesoEmbalagem,
   formatPercent,
+  isPesavel,
   TIPO_LISTA_LABELS,
 } from '../lib/formatters';
 import type { MotivoRebaixa, OpLista, Produto } from '../types/erp';
@@ -208,10 +209,12 @@ export function ProductDetailModal({
             </div>
             <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
               <Scale className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              <span className="text-slate-400">Unid / Peso Líq:</span>
+              <span className="text-slate-400">Unidade:</span>
               <span className="font-mono font-medium">
-                {produto.unidade || 'UN'} •{' '}
-                {produto.peso_liq !== null ? `${formatNumber(produto.peso_liq)} kg` : '—'}
+                {isPesavel(produto.unidade) ? 'KG (Pesável)' : 'UN (Unitário)'}
+                {!isPesavel(produto.unidade) && formatPesoEmbalagem(produto.peso_liq)
+                  ? ` • Emb. ${formatPesoEmbalagem(produto.peso_liq)}`
+                  : ''}
               </span>
             </div>
             <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
@@ -254,12 +257,12 @@ export function ProductDetailModal({
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Quantidade ({produto.unidade || 'UN'})
+                  Quantidade ({isPesavel(produto.unidade) ? 'KG' : 'UN'})
                 </label>
                 <input
                   type="number"
-                  step="any"
-                  min="0.001"
+                  step={isPesavel(produto.unidade) ? '0.001' : '1'}
+                  min={isPesavel(produto.unidade) ? '0.001' : '1'}
                   required
                   value={quantidade}
                   onChange={(e) => setQuantidade(e.target.value)}
@@ -323,7 +326,7 @@ export function ProductDetailModal({
                   type="text"
                   value={observacao}
                   onChange={(e) => setObservacao(e.target.value)}
-                  placeholder="Ex.: Lote próximo ao vencimento, ponta de gôndola..."
+                  placeholder="Observação"
                   className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-surface-950 dark:text-white"
                 />
               </div>
@@ -357,7 +360,7 @@ export function ProductDetailModal({
                 {abaixoDoCusto && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
                     <AlertTriangle className="h-3.5 w-3.5" />
-                    Abaixo do custo empresa!
+                    Preço abaixo do custo
                   </span>
                 )}
               </div>

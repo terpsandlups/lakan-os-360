@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Plus } from 'lucide-react';
-import { formatCurrency, isStalePurchase } from '../lib/formatters';
+import { formatCurrency, formatPesoEmbalagem, isPesavel, isStalePurchase } from '../lib/formatters';
 import type { Produto, SortDirection, SortField } from '../types/erp';
 import { LastPurchaseBadge, MarginBadge } from './MarginBadge';
 
@@ -109,11 +109,28 @@ export function ProductTable({
                           <span>{produto.grupo}</span>
                         </>
                       )}
-                      {produto.unidade && (
-                        <span className="rounded bg-slate-100 px-1 py-0.2 font-mono text-[10px] text-slate-600 dark:bg-surface-800 dark:text-slate-300">
-                          {produto.unidade}
-                        </span>
-                      )}
+                      {(() => {
+                        const pesavel = isPesavel(produto.unidade);
+                        const pesoEmb = !pesavel ? formatPesoEmbalagem(produto.peso_liq) : null;
+                        return (
+                          <>
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                                pesavel
+                                  ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                  : 'bg-slate-100 text-slate-600 dark:bg-surface-800 dark:text-slate-300'
+                              }`}
+                            >
+                              {pesavel ? 'KG' : 'UN'}
+                            </span>
+                            {pesoEmb && (
+                              <span className="font-mono text-[10px] text-slate-400">
+                                {pesoEmb}
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   </td>
 

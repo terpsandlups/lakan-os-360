@@ -1,5 +1,5 @@
 import { Check, Plus } from 'lucide-react';
-import { formatCurrency, isStalePurchase } from '../lib/formatters';
+import { formatCurrency, formatPesoEmbalagem, isPesavel, isStalePurchase } from '../lib/formatters';
 import type { Produto } from '../types/erp';
 import { LastPurchaseBadge, MarginBadge } from './MarginBadge';
 
@@ -38,6 +38,18 @@ export function ProductCardsMobile({
                   <span className="font-semibold text-slate-700 dark:text-slate-300">
                     #{produto.codigo}
                   </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                      isPesavel(produto.unidade)
+                        ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-surface-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {isPesavel(produto.unidade) ? 'KG' : 'UN'}
+                  </span>
+                  {!isPesavel(produto.unidade) && formatPesoEmbalagem(produto.peso_liq) && (
+                    <span>{formatPesoEmbalagem(produto.peso_liq)}</span>
+                  )}
                   {produto.ean && <span className="truncate">• {produto.ean}</span>}
                 </div>
                 <h3 className="mt-1 line-clamp-2 text-sm font-semibold leading-snug text-slate-900 dark:text-white">

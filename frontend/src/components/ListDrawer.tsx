@@ -18,6 +18,7 @@ import {
   formatNumber,
   formatPercent,
   gerarResumoWhatsApp,
+  isPesavel,
   TIPO_LISTA_LABELS,
 } from '../lib/formatters';
 import type { MotivoRebaixa, OpLista, OpListaItem, TipoLista } from '../types/erp';
@@ -88,7 +89,7 @@ export function ListDrawer({
     try {
       await navigator.clipboard.writeText(texto);
       setCopied(true);
-      onToast('Resumo formatado copiado para WhatsApp!');
+      onToast('Resumo copiado para área de transferência');
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
       onToast('Não foi possível acessar a área de transferência.');
@@ -98,7 +99,7 @@ export function ListDrawer({
   function handleExportCSV() {
     if (!activeLista || itens.length === 0) return;
     exportarListaCSV(activeLista, itens);
-    onToast('Arquivo CSV exportado com sucesso!');
+    onToast('Arquivo CSV exportado');
   }
 
   return (
@@ -114,12 +115,9 @@ export function ListDrawer({
               <ShoppingBasket className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Lista Operacional Ativa
+              <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                Lista Ativa
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Sincronizada em tempo real com o banco
-              </p>
             </div>
           </div>
 
@@ -181,7 +179,7 @@ export function ListDrawer({
                 required
                 value={novoTitulo}
                 onChange={(e) => setNovoTitulo(e.target.value)}
-                placeholder="Título (ex.: Rebaixa Frios — Semana 49)"
+                placeholder="Nome da lista"
                 className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-surface-950 dark:text-white"
               />
               <div className="grid grid-cols-2 gap-2">
@@ -228,11 +226,10 @@ export function ListDrawer({
             <div className="flex h-full flex-col items-center justify-center py-12 text-center">
               <ShoppingBasket className="h-10 w-10 text-slate-300 dark:text-slate-700" />
               <p className="mt-3 text-sm font-semibold text-slate-700 dark:text-slate-300">
-                Lista vazia
+                Nenhum item na lista
               </p>
               <p className="mt-1 max-w-xs text-xs text-slate-500 dark:text-slate-400">
-                Clique no botão <span className="font-mono font-bold">+</span> em qualquer produto
-                do catálogo ou escaneie um código de barras para adicionar.
+                Adicione produtos pelo catálogo ou pelo leitor de código de barras.
               </p>
             </div>
           ) : (
@@ -277,12 +274,12 @@ export function ListDrawer({
                   <div className="mt-2.5 grid grid-cols-2 gap-2">
                     <div>
                       <label className="mb-0.5 block text-[10px] font-semibold uppercase text-slate-400">
-                        Quantidade
+                        Quantidade ({isPesavel(item.produto?.unidade) ? 'KG' : 'UN'})
                       </label>
                       <input
                         type="number"
-                        step="any"
-                        min="0.001"
+                        step={isPesavel(item.produto?.unidade) ? '0.001' : '1'}
+                        min={isPesavel(item.produto?.unidade) ? '0.001' : '1'}
                         defaultValue={item.quantidade}
                         onBlur={(e) => {
                           const v = Number(e.target.value);
@@ -456,7 +453,7 @@ export function ListDrawer({
               className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
             >
               {copied ? <Check className="h-4 w-4" /> : <MessageCircle className="h-4 w-4" />}
-              {copied ? 'Copiado!' : 'Copiar p/ WhatsApp'}
+              {copied ? 'Copiado' : 'Copiar resumo'}
             </button>
 
             <button

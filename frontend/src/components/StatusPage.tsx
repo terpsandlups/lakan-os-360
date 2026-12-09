@@ -6,12 +6,8 @@ import {
   Barcode,
   Building2,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Database,
-  FileArchive,
   FileSpreadsheet,
-  Filter,
   FolderTree,
   Layers,
   Loader2,
@@ -20,11 +16,9 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Tag,
-  Terminal,
   TrendingDown,
   Upload,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   formatCurrency,
@@ -48,6 +42,7 @@ import type {
   FaixaMargemDashboard,
   FiltrosCatalogoState,
   SituacaoDashboard,
+  UnidadeFiltroDashboard,
 } from '../types/erp';
 import { MarginBadge } from './MarginBadge';
 
@@ -67,14 +62,21 @@ const INITIAL_DASHBOARD_FILTERS: DashboardFiltrosState = {
   situacao: 'todos',
   eanFiltro: 'todos',
   faixaMargem: 'todas',
+  unidade: 'todas',
 };
 
 const SITUACAO_OPTIONS: Array<{ value: SituacaoDashboard; label: string }> = [
   { value: 'todos', label: 'Todos' },
   { value: 'ativos', label: 'Ativos' },
-  { value: 'sem_compra', label: 'Sem Compra' },
+  { value: 'sem_compra', label: 'Sem compra' },
   { value: 'sem_compra_90d', label: '> 90d s/ compra' },
-  { value: 'sem_preco', label: 'Preço R$ 0' },
+  { value: 'sem_preco', label: 'Sem preço' },
+];
+
+const UNIDADE_OPTIONS: Array<{ value: UnidadeFiltroDashboard; label: string }> = [
+  { value: 'todas', label: 'Todas' },
+  { value: 'UN', label: 'UN (Unitário)' },
+  { value: 'KG', label: 'KG (Pesável)' },
 ];
 
 const EAN_OPTIONS: Array<{ value: EanFiltroDashboard; label: string }> = [
@@ -90,37 +92,37 @@ const MARGEM_META: Record<
   negativa: {
     bar: 'bg-rose-500',
     dot: 'bg-rose-500',
-    activeBg: 'border-rose-500/60 bg-rose-500/12 dark:bg-rose-500/15',
+    activeBg: 'border-rose-500/50 bg-rose-500/10',
     text: 'text-rose-600 dark:text-rose-400',
     shortLabel: 'Negativa (<0%)',
   },
   baixa: {
     bar: 'bg-amber-500',
     dot: 'bg-amber-500',
-    activeBg: 'border-amber-500/60 bg-amber-500/12 dark:bg-amber-500/15',
+    activeBg: 'border-amber-500/50 bg-amber-500/10',
     text: 'text-amber-600 dark:text-amber-400',
     shortLabel: 'Baixa (0–15%)',
   },
   saudavel: {
     bar: 'bg-emerald-500',
     dot: 'bg-emerald-500',
-    activeBg: 'border-emerald-500/60 bg-emerald-500/12 dark:bg-emerald-500/15',
+    activeBg: 'border-emerald-500/50 bg-emerald-500/10',
     text: 'text-emerald-600 dark:text-emerald-400',
     shortLabel: 'Saudável (15–30%)',
   },
   alta: {
     bar: 'bg-sky-500',
     dot: 'bg-sky-500',
-    activeBg: 'border-sky-500/60 bg-sky-500/12 dark:bg-sky-500/15',
+    activeBg: 'border-sky-500/50 bg-sky-500/10',
     text: 'text-sky-600 dark:text-sky-400',
     shortLabel: 'Alta (>30%)',
   },
   sem_margem: {
     bar: 'bg-slate-400 dark:bg-slate-600',
     dot: 'bg-slate-400 dark:bg-slate-500',
-    activeBg: 'border-slate-500/60 bg-slate-500/12 dark:bg-slate-500/15',
+    activeBg: 'border-slate-500/50 bg-slate-500/10',
     text: 'text-slate-600 dark:text-slate-400',
-    shortLabel: 'Sem Margem',
+    shortLabel: 'Sem margem',
   },
 };
 
@@ -150,9 +152,9 @@ function RankingList({
 }: RankingListProps) {
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200/80 py-10 text-center text-xs text-slate-400 dark:border-slate-800/80">
-        <BarChart3 className="mb-2.5 h-7 w-7 opacity-40" />
-        <p className="max-w-xs leading-relaxed">{emptyText}</p>
+      <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 py-10 text-center text-xs text-slate-400 dark:border-white/[0.08]">
+        <BarChart3 className="mb-2 h-6 w-6 opacity-40" />
+        <p>{emptyText}</p>
       </div>
     );
   }
@@ -160,7 +162,7 @@ function RankingList({
   const maxSkus = Math.max(...items.map((i) => i.total_skus), 1);
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       {items.map((item, index) => {
         const isPlaceholder = item.nome.startsWith('Sem ');
         const isSelected = Boolean(activeName && activeName === item.nome);
@@ -177,33 +179,33 @@ function RankingList({
             onClick={() => {
               if (!isPlaceholder) onSelect(isSelected ? '' : item.nome);
             }}
-            className={`group w-full min-w-0 rounded-xl border p-3 text-left transition ${
+            className={`group w-full min-w-0 rounded-lg border p-2.5 text-left transition ${
               isSelected
-                ? 'border-emerald-500/60 bg-emerald-500/10 dark:bg-emerald-500/15'
-                : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800/90 dark:bg-surface-950/50 dark:hover:border-slate-700 dark:hover:bg-surface-850/80'
-            } ${isPlaceholder ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+                ? 'border-slate-900 bg-slate-900/[0.04] dark:border-white/30 dark:bg-white/[0.06]'
+                : 'border-slate-200/75 bg-slate-50/40 hover:border-slate-300 hover:bg-slate-50 dark:border-white/[0.06] dark:bg-surface-950/40 dark:hover:border-white/[0.14] dark:hover:bg-surface-850/60'
+            } ${isPlaceholder ? 'cursor-default opacity-75' : 'cursor-pointer'}`}
           >
             <div className="flex min-w-0 items-center justify-between gap-3">
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-slate-200/80 font-mono text-[11px] font-bold text-slate-600 dark:bg-surface-800 dark:text-slate-300">
+                <span className="w-5 shrink-0 text-right font-mono text-[11px] font-medium text-slate-400">
                   {index + 1}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate text-[13px] font-semibold text-slate-900 dark:text-white">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
                       {item.nome}
                     </span>
                     {isSelected && (
-                      <span className="shrink-0 rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
-                        Filtrado
+                      <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-medium text-white dark:bg-white dark:text-slate-950">
+                        Ativo
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 dark:text-slate-400">
                     {parentLabel && <span className="truncate">{parentLabel}</span>}
                     <span>{formatNumber(item.skus_ativos)} ativos</span>
                     {item.preco_medio !== null && (
-                      <span>• Méd: {formatCurrency(item.preco_medio)}</span>
+                      <span>• Preço méd. {formatCurrency(item.preco_medio)}</span>
                     )}
                   </div>
                 </div>
@@ -211,21 +213,21 @@ function RankingList({
 
               <div className="flex shrink-0 items-center gap-2.5">
                 <MarginBadge margem={item.margem_media} />
-                <div className="min-w-[68px] text-right">
-                  <div className="font-mono text-xs font-bold text-slate-900 tabular-nums dark:text-white">
+                <div className="min-w-[64px] text-right">
+                  <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums dark:text-white">
                     {formatNumber(item.total_skus)}
                   </div>
-                  <div className="font-mono text-[11px] text-slate-400 tabular-nums">
+                  <div className="font-mono text-[10px] text-slate-400 tabular-nums">
                     {sharePct.toFixed(1).replace('.', ',')}%
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/75 dark:bg-surface-800">
+            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-slate-200/75 dark:bg-surface-800">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  isSelected ? 'bg-emerald-500' : accentClass
+                  isSelected ? 'bg-slate-900 dark:bg-white' : accentClass
                 }`}
                 style={{ width: `${barWidth}%` }}
               />
@@ -240,18 +242,14 @@ function RankingList({
 export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: StatusPageProps) {
   const [filtros, setFiltros] = useState<DashboardFiltrosState>(INITIAL_DASHBOARD_FILTERS);
   const [dashboard, setDashboard] = useState<DashboardCatalogoData | null>(null);
-  const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [logs, setLogs] = useState<CargaLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Interactive tabs for breakdown panels
   const [hierarchyTab, setHierarchyTab] = useState<'dpto' | 'grupo' | 'subgrupo'>('dpto');
   const [brandTab, setBrandTab] = useState<'marca' | 'fornec'>('marca');
-  const [showImporter, setShowImporter] = useState(true);
-  const [showCliRef, setShowCliRef] = useState(false);
+  const [showImporter, setShowImporter] = useState(false);
 
-  // Importer state
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
@@ -268,10 +266,9 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           includeLogs ? carregarLogsCarga(demoMode) : Promise.resolve(null),
         ]);
         setDashboard(dashRes.data);
-        setLatencyMs(dashRes.latencyMs);
         if (logsRes) setLogs(logsRes);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Erro ao carregar dashboard do catálogo.');
+        setError(err instanceof Error ? err.message : 'Erro ao carregar indicadores.');
       } finally {
         setLoading(false);
       }
@@ -335,18 +332,10 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
   const activeFilterTags = useMemo(() => {
     const tags: Array<{ key: string; label: string; clear: () => void }> = [];
     if (filtros.dpto) {
-      tags.push({
-        key: 'dpto',
-        label: `Depto: ${filtros.dpto}`,
-        clear: () => handleDptoChange(''),
-      });
+      tags.push({ key: 'dpto', label: `Depto: ${filtros.dpto}`, clear: () => handleDptoChange('') });
     }
     if (filtros.grupo) {
-      tags.push({
-        key: 'grupo',
-        label: `Grupo: ${filtros.grupo}`,
-        clear: () => handleGrupoChange(''),
-      });
+      tags.push({ key: 'grupo', label: `Grupo: ${filtros.grupo}`, clear: () => handleGrupoChange('') });
     }
     if (filtros.subgrupo) {
       tags.push({
@@ -356,11 +345,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
       });
     }
     if (filtros.marca) {
-      tags.push({
-        key: 'marca',
-        label: `Marca: ${filtros.marca}`,
-        clear: () => handleMarcaChange(''),
-      });
+      tags.push({ key: 'marca', label: `Marca: ${filtros.marca}`, clear: () => handleMarcaChange('') });
     }
     if (filtros.fornec) {
       tags.push({
@@ -374,6 +359,13 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
         key: 'statusClassif',
         label: `Classif.: ${filtros.statusClassif}`,
         clear: () => setFiltros((p) => ({ ...p, statusClassif: '' })),
+      });
+    }
+    if (filtros.unidade !== 'todas') {
+      tags.push({
+        key: 'unidade',
+        label: `Unidade: ${filtros.unidade === 'KG' ? 'KG (Pesável)' : 'UN (Unitário)'}`,
+        clear: () => setFiltros((p) => ({ ...p, unidade: 'todas' })),
       });
     }
     if (filtros.situacao !== 'todos') {
@@ -408,7 +400,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
     setImporting(true);
     setImportError(null);
     setImportSuccessMsg(null);
-    setImportProgress({ phase: 'lendo', percent: 5, message: `Preparando ${file.name}...` });
+    setImportProgress({ phase: 'lendo', percent: 5, message: `Lendo ${file.name}...` });
 
     try {
       const result = await importarArquivoCatalogo(file, demoMode, setImportProgress);
@@ -422,7 +414,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
         });
       }
       setImportSuccessMsg(
-        `Importação concluída: ${result.totalEnviado.toLocaleString('pt-BR')} SKUs processados de "${result.arquivo}" em ${result.duracaoSegundos}s.`
+        `${result.totalEnviado.toLocaleString('pt-BR')} itens processados (${result.duracaoSegundos}s).`
       );
       setFiltros(INITIAL_DASHBOARD_FILTERS);
       await loadData(INITIAL_DASHBOARD_FILTERS, true);
@@ -450,38 +442,29 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
     isEmptyBase || showImporter || importing || Boolean(importSuccessMsg) || Boolean(importError);
 
   return (
-    <div className="min-w-0 space-y-6">
+    <div className="min-w-0 space-y-5">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-white">
-              Dashboard Analítico &amp; Saúde do Catálogo
-            </h1>
-            {latencyMs !== null && !loading && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                <Zap className="h-3 w-3" />
-                {latencyMs} ms
-              </span>
-            )}
-          </div>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500 sm:text-[13px] dark:text-slate-400">
-            Visão executiva de <code className="font-mono text-slate-700 dark:text-slate-300">cad_produtos</code> com
-            filtros em cascata por departamento, grupo, subgrupo, marca, fornecedor e margem comercial.
+          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Dashboard
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            {kpis?.ultima_atualizacao
+              ? `Atualizado em ${formatDateTimeBR(kpis.ultima_atualizacao)}`
+              : 'Visão geral do catálogo comercial'}
           </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {!isEmptyBase && (
-            <button
-              type="button"
-              onClick={() => setShowImporter((v) => !v)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-400"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              {showImporter ? 'Ocultar Carga' : 'Importar Planilha'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowImporter((v) => !v)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-white/[0.1] dark:bg-surface-900 dark:text-slate-200 dark:hover:bg-surface-800"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Importar base
+          </button>
 
           {onOpenInCatalog && totalRecorte > 0 && (
             <button
@@ -492,12 +475,13 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
                   grupo: filtros.grupo,
                   subgrupo: filtros.subgrupo,
                   marca: filtros.marca,
+                  unidade: filtros.unidade === 'todas' ? '' : filtros.unidade,
                   apenasAtivos: filtros.situacao === 'ativos',
                 })
               }
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-emerald-500/50 hover:text-emerald-700 dark:border-slate-800 dark:bg-surface-900 dark:text-slate-200 dark:hover:text-emerald-400"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-white/[0.1] dark:bg-surface-900 dark:text-slate-200 dark:hover:bg-surface-800"
             >
-              Ver no Catálogo
+              Abrir no Catálogo
               <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           )}
@@ -506,7 +490,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
             type="button"
             onClick={() => void loadData(filtros, true)}
             disabled={loading}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-800 dark:bg-surface-900 dark:text-slate-200 dark:hover:bg-surface-800"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-50 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Atualizar
@@ -515,33 +499,23 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
       </div>
 
       {error && (
-        <div className="rounded-2xl border border-rose-500/35 bg-rose-50 p-4 text-xs font-medium text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
+        <div className="rounded-xl border border-rose-500/30 bg-rose-50 p-3.5 text-xs font-medium text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
           {error}
         </div>
       )}
 
-      {/* Browser ZIP / XLSX Importer */}
+      {/* Importer Panel */}
       {importerVisible && (
-        <div className="min-w-0 rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-white via-white to-emerald-50/40 p-5 shadow-card-light dark:from-surface-900 dark:via-surface-900 dark:to-emerald-950/20 dark:shadow-card-dark">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 items-start gap-3.5">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 ring-1 ring-inset ring-emerald-500/25 dark:text-emerald-400">
-                <FileArchive className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                  Importar Catálogo (.ZIP ou .XLSX)
-                </h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                  Selecione o arquivo <code className="font-mono text-slate-700 dark:text-slate-300">.zip</code> ou a
-                  planilha{' '}
-                  <code className="font-mono text-slate-700 dark:text-slate-300">
-                    cadastro_padronizado_varejo-v2.xlsx
-                  </code>{' '}
-                  (aba <strong className="text-slate-700 dark:text-slate-200">Cadastro Padronizado</strong>) para
-                  carregar em lotes de 1.000 SKUs direto pelo navegador.
-                </p>
-              </div>
+        <div className="lakan-card p-4 sm:p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                Importação de Cadastro (.XLSX ou .ZIP)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Selecione a planilha padronizada para atualizar preços, margens e classificação de
+                unidades (UN / KG).
+              </p>
             </div>
 
             <div className="shrink-0">
@@ -557,17 +531,17 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
                 type="button"
                 disabled={importing}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white shadow-sm shadow-emerald-600/25 transition hover:bg-emerald-500 disabled:opacity-50 sm:w-auto"
+                className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 sm:w-auto"
               >
                 {importing ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Importando...
+                    Processando...
                   </>
                 ) : (
                   <>
                     <Upload className="h-4 w-4" />
-                    Selecionar .ZIP ou .XLSX
+                    Selecionar arquivo
                   </>
                 )}
               </button>
@@ -577,16 +551,16 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           {importing && importProgress && (
             <div className="mt-4 space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="truncate font-medium text-emerald-700 dark:text-emerald-400">
+                <span className="truncate font-medium text-slate-700 dark:text-slate-300">
                   {importProgress.message}
                 </span>
-                <span className="shrink-0 font-mono font-bold text-slate-600 tabular-nums dark:text-slate-300">
+                <span className="shrink-0 font-mono font-semibold text-slate-600 tabular-nums dark:text-slate-300">
                   {importProgress.percent}%
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-surface-800">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
                 <div
-                  className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                  className="h-full rounded-full bg-emerald-600 transition-all duration-300"
                   style={{ width: `${importProgress.percent}%` }}
                 />
               </div>
@@ -594,14 +568,14 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           )}
 
           {importSuccessMsg && (
-            <div className="mt-3.5 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+            <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-300">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>{importSuccessMsg}</span>
             </div>
           )}
 
           {importError && (
-            <div className="mt-3.5 flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+            <div className="mt-3 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>{importError}</span>
             </div>
@@ -609,17 +583,17 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
         </div>
       )}
 
-      {/* Analytical Filters Panel */}
-      <section className="lakan-card p-4 sm:p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      {/* Filters Panel */}
+      <section className="lakan-card p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-emerald-500" />
-            <h2 className="font-display text-sm font-semibold tracking-tight text-slate-800 dark:text-slate-100">
-              Filtros Analíticos em Cascata
+            <SlidersHorizontal className="h-4 w-4 text-slate-400" />
+            <h2 className="font-display text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              Filtros
             </h2>
             {activeFilterTags.length > 0 && (
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                {activeFilterTags.length} {activeFilterTags.length === 1 ? 'ativo' : 'ativos'}
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:bg-surface-800 dark:text-slate-200">
+                {activeFilterTags.length}
               </span>
             )}
           </div>
@@ -628,19 +602,18 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
             type="button"
             disabled={activeFilterTags.length === 0}
             onClick={handleResetFilters}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-slate-50 px-3 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700/80 dark:bg-surface-850 dark:text-slate-300 dark:hover:bg-surface-800"
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/[0.08] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Limpar Filtros
+            <RotateCcw className="h-3 w-3" />
+            Limpar
           </button>
         </div>
 
-        {/* Row 1: Cascading Hierarchy & Origin Selects (every child has min-w-0 to prevent border clipping!) */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        {/* Row 1: Cascade Selects */}
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <div className="min-w-0">
-            <label className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              <Filter className="h-3 w-3 shrink-0" />
-              <span className="truncate">Departamento</span>
+            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Departamento
             </label>
             <select
               value={filtros.dpto}
@@ -658,7 +631,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           </div>
 
           <div className="min-w-0">
-            <label className="mb-1.5 block truncate text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Grupo
             </label>
             <select
@@ -677,7 +650,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           </div>
 
           <div className="min-w-0">
-            <label className="mb-1.5 block truncate text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Subgrupo
             </label>
             <select
@@ -696,7 +669,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           </div>
 
           <div className="min-w-0">
-            <label className="mb-1.5 block truncate text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Marca
             </label>
             <select
@@ -715,7 +688,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           </div>
 
           <div className="min-w-0">
-            <label className="mb-1.5 block truncate text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Fornecedor
             </label>
             <select
@@ -734,7 +707,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           </div>
 
           <div className="min-w-0">
-            <label className="mb-1.5 block truncate text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Classificação
             </label>
             <select
@@ -753,13 +726,13 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           </div>
         </div>
 
-        {/* Row 2: Quick Segmented Filters */}
-        <div className="mt-4 grid grid-cols-1 gap-4 border-t border-slate-200/70 pt-4 lg:grid-cols-12 dark:border-slate-800/80">
-          <div className="min-w-0 lg:col-span-5">
-            <span className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Situação Operacional
+        {/* Row 2: Operational Filters */}
+        <div className="mt-3.5 grid grid-cols-1 gap-3 border-t border-slate-200/70 pt-3.5 lg:grid-cols-12 dark:border-white/[0.06]">
+          <div className="min-w-0 lg:col-span-4">
+            <span className="mb-1.5 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Situação
             </span>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1">
               {SITUACAO_OPTIONS.map((opt) => {
                 const active = filtros.situacao === opt.value;
                 return (
@@ -767,10 +740,10 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
                     key={opt.value}
                     type="button"
                     onClick={() => setFiltros((p) => ({ ...p, situacao: opt.value }))}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
                       active
-                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        : 'border-slate-200/90 bg-slate-50/70 text-slate-600 hover:bg-slate-100 dark:border-slate-700/80 dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800'
+                        ? 'border-slate-900 bg-slate-900 text-white dark:border-white/25 dark:bg-white/[0.12] dark:text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.08] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800'
                     }`}
                   >
                     {opt.label}
@@ -781,21 +754,21 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           </div>
 
           <div className="min-w-0 lg:col-span-3">
-            <span className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Código de Barras (EAN)
+            <span className="mb-1.5 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Unidade de Venda
             </span>
-            <div className="flex flex-wrap gap-1.5">
-              {EAN_OPTIONS.map((opt) => {
-                const active = filtros.eanFiltro === opt.value;
+            <div className="flex flex-wrap gap-1">
+              {UNIDADE_OPTIONS.map((opt) => {
+                const active = filtros.unidade === opt.value;
                 return (
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => setFiltros((p) => ({ ...p, eanFiltro: opt.value }))}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                    onClick={() => setFiltros((p) => ({ ...p, unidade: opt.value }))}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
                       active
-                        ? 'border-sky-500/50 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                        : 'border-slate-200/90 bg-slate-50/70 text-slate-600 hover:bg-slate-100 dark:border-slate-700/80 dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800'
+                        ? 'border-slate-900 bg-slate-900 text-white dark:border-white/25 dark:bg-white/[0.12] dark:text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.08] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800'
                     }`}
                   >
                     {opt.label}
@@ -805,8 +778,33 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
             </div>
           </div>
 
-          <div className="min-w-0 lg:col-span-4">
-            <label className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <div className="min-w-0 lg:col-span-2">
+            <span className="mb-1.5 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              EAN
+            </span>
+            <div className="flex flex-wrap gap-1">
+              {EAN_OPTIONS.map((opt) => {
+                const active = filtros.eanFiltro === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setFiltros((p) => ({ ...p, eanFiltro: opt.value }))}
+                    className={`rounded-md border px-2 py-1 text-xs font-medium transition ${
+                      active
+                        ? 'border-slate-900 bg-slate-900 text-white dark:border-white/25 dark:bg-white/[0.12] dark:text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.08] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="min-w-0 lg:col-span-3">
+            <label className="mb-1.5 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
               Faixa de Margem
             </label>
             <select
@@ -819,58 +817,53 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               }
               className="lakan-select"
             >
-              <option value="todas">Todas as faixas</option>
+              <option value="todas">Todas</option>
               <option value="negativa">Negativa (&lt; 0%)</option>
               <option value="baixa">Baixa (0% a 15%)</option>
               <option value="saudavel">Saudável (15% a 30%)</option>
               <option value="alta">Alta (&gt; 30%)</option>
-              <option value="sem_margem">Sem margem / Preço R$ 0</option>
+              <option value="sem_margem">Sem margem / Preço 0</option>
             </select>
           </div>
         </div>
 
         {/* Active Filter Chips */}
         {activeFilterTags.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800/80">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Recorte ativo:
-            </span>
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-3 dark:border-white/[0.06]">
             {activeFilterTags.map((tag) => (
               <button
                 key={tag.key}
                 type="button"
                 onClick={tag.clear}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                className="inline-flex max-w-full items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 transition hover:bg-slate-200 dark:border-white/[0.1] dark:bg-surface-800 dark:text-slate-200 dark:hover:bg-surface-850"
               >
                 <span className="truncate">{tag.label}</span>
-                <X className="h-3.5 w-3.5 shrink-0" />
+                <X className="h-3 w-3 shrink-0 text-slate-400" />
               </button>
             ))}
           </div>
         )}
       </section>
 
-      {/* Executive KPI Bento Grid (3x2 balanced grid — never cramped on medium screens) */}
-      <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-        {/* 1. Total SKUs */}
-        <div className="lakan-card p-5">
+      {/* Executive KPI Grid (3x2) */}
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {/* 1. Total SKUs + UN/KG split */}
+        <div className="lakan-card p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {activeFilterTags.length > 0 ? 'SKUs no Recorte' : 'Total de SKUs'}
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {activeFilterTags.length > 0 ? 'SKUs no recorte' : 'Total de SKUs'}
             </span>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
-              <Database className="h-4 w-4" />
-            </div>
+            <Database className="h-4 w-4 shrink-0 text-slate-400" />
           </div>
-          <p className="mt-3 font-display text-3xl font-bold tracking-tight text-slate-900 tabular-nums dark:text-white">
+          <p className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
             {kpis ? formatNumber(kpis.total_skus) : '—'}
           </p>
           <p className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
-            {activeFilterTags.length > 0 && totalBase > 0
-              ? `${pctRecorte.toFixed(1).replace('.', ',')}% de ${formatNumber(totalBase)} na base`
-              : kpis
-                ? `${formatNumber(kpis.total_dptos)} departamentos • ${formatNumber(kpis.total_grupos)} grupos`
-                : 'Aguardando dados'}
+            {kpis?.skus_unitarios !== undefined && kpis?.skus_pesaveis !== undefined
+              ? `${formatNumber(kpis.skus_unitarios)} UN • ${formatNumber(kpis.skus_pesaveis)} KG`
+              : activeFilterTags.length > 0 && totalBase > 0
+                ? `${pctRecorte.toFixed(1).replace('.', ',')}% de ${formatNumber(totalBase)}`
+                : '—'}
           </p>
         </div>
 
@@ -883,33 +876,31 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               situacao: p.situacao === 'ativos' ? 'todos' : 'ativos',
             }))
           }
-          className={`min-w-0 rounded-2xl border p-5 text-left transition ${
+          className={`min-w-0 rounded-xl border p-4 text-left transition sm:p-5 ${
             filtros.situacao === 'ativos'
-              ? 'border-emerald-500/60 bg-emerald-500/10 shadow-card-light dark:bg-emerald-500/15 dark:shadow-card-dark'
-              : 'border-slate-200/90 bg-white shadow-card-light hover:border-emerald-500/45 dark:border-slate-800/90 dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-emerald-500/45'
+              ? 'border-slate-900 bg-white shadow-card-light dark:border-white/30 dark:bg-surface-850 dark:shadow-card-dark'
+              : 'border-slate-200/90 bg-white shadow-card-light hover:border-slate-300 dark:border-white/[0.08] dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-white/[0.16]'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              SKUs Ativos
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              SKUs ativos
             </span>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="h-4 w-4" />
-            </div>
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
           </div>
-          <div className="mt-3 flex items-baseline justify-between gap-2">
-            <p className="font-display text-3xl font-bold tracking-tight text-emerald-600 tabular-nums dark:text-emerald-400">
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <p className="font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
               {kpis ? formatNumber(kpis.skus_ativos) : '—'}
             </p>
-            <span className="font-mono text-xs font-semibold text-emerald-600/80 tabular-nums dark:text-emerald-400/90">
+            <span className="font-mono text-xs font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
               {pctAtivos.toFixed(1).replace('.', ',')}%
             </span>
           </div>
-          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
+          <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
             <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${pctAtivos}%` }} />
           </div>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            Com última compra e preço ativo
+            Com compra e preço ativo
           </p>
         </button>
 
@@ -922,56 +913,51 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               eanFiltro: p.eanFiltro === 'com_ean' ? 'todos' : 'com_ean',
             }))
           }
-          className={`min-w-0 rounded-2xl border p-5 text-left transition ${
+          className={`min-w-0 rounded-xl border p-4 text-left transition sm:p-5 ${
             filtros.eanFiltro === 'com_ean'
-              ? 'border-sky-500/60 bg-sky-500/10 shadow-card-light dark:bg-sky-500/15 dark:shadow-card-dark'
-              : 'border-slate-200/90 bg-white shadow-card-light hover:border-sky-500/45 dark:border-slate-800/90 dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-sky-500/45'
+              ? 'border-slate-900 bg-white shadow-card-light dark:border-white/30 dark:bg-surface-850 dark:shadow-card-dark'
+              : 'border-slate-200/90 bg-white shadow-card-light hover:border-slate-300 dark:border-white/[0.08] dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-white/[0.16]'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
               Cobertura EAN
             </span>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/12 text-sky-600 dark:text-sky-400">
-              <Barcode className="h-4 w-4" />
-            </div>
+            <Barcode className="h-4 w-4 shrink-0 text-slate-400" />
           </div>
-          <div className="mt-3 flex items-baseline justify-between gap-2">
-            <p className="font-display text-3xl font-bold tracking-tight text-slate-900 tabular-nums dark:text-white">
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <p className="font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
               {kpis ? formatNumber(kpis.skus_com_ean) : '—'}
             </p>
-            <span className="font-mono text-xs font-semibold text-sky-600 tabular-nums dark:text-sky-400">
+            <span className="font-mono text-xs font-semibold text-slate-600 tabular-nums dark:text-slate-300">
               {pctEan.toFixed(1).replace('.', ',')}%
             </span>
           </div>
-          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
+          <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
             <div className="h-full rounded-full bg-sky-500 transition-all" style={{ width: `${pctEan}%` }} />
           </div>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            Prontos para leitura por câmera
+            Com código de barras cadastrado
           </p>
         </button>
 
         {/* 4. Margem Média & Preços */}
-        <div className="lakan-card p-5">
+        <div className="lakan-card p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Margem Média
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Margem média
             </span>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
-              <Percent className="h-4 w-4" />
-            </div>
+            <Percent className="h-4 w-4 shrink-0 text-slate-400" />
           </div>
-          <p className="mt-3 font-display text-3xl font-bold tracking-tight text-slate-900 tabular-nums dark:text-white">
+          <p className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
             {kpis ? formatPercent(kpis.margem_media) : '—'}
           </p>
           <p className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
-            Venda: <strong className="font-mono text-slate-700 dark:text-slate-200">{formatCurrency(kpis?.preco_medio)}</strong>{' '}
-            • Custo: <strong className="font-mono text-slate-700 dark:text-slate-200">{formatCurrency(kpis?.custo_medio)}</strong>
+            Venda {formatCurrency(kpis?.preco_medio)} • Custo {formatCurrency(kpis?.custo_medio)}
           </p>
         </div>
 
-        {/* 5. Sem Compra / Parados */}
+        {/* 5. Sem Compra */}
         <button
           type="button"
           onClick={() =>
@@ -980,38 +966,32 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               situacao: p.situacao === 'sem_compra' ? 'todos' : 'sem_compra',
             }))
           }
-          className={`min-w-0 rounded-2xl border p-5 text-left transition ${
+          className={`min-w-0 rounded-xl border p-4 text-left transition sm:p-5 ${
             filtros.situacao === 'sem_compra'
-              ? 'border-amber-500/60 bg-amber-500/10 shadow-card-light dark:bg-amber-500/15 dark:shadow-card-dark'
-              : 'border-slate-200/90 bg-white shadow-card-light hover:border-amber-500/45 dark:border-slate-800/90 dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-amber-500/45'
+              ? 'border-slate-900 bg-white shadow-card-light dark:border-white/30 dark:bg-surface-850 dark:shadow-card-dark'
+              : 'border-slate-200/90 bg-white shadow-card-light hover:border-slate-300 dark:border-white/[0.08] dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-white/[0.16]'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Sem Compra
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Sem compra
             </span>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400">
-              <AlertTriangle className="h-4 w-4" />
-            </div>
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
           </div>
-          <div className="mt-3 flex items-baseline justify-between gap-2">
-            <p className="font-display text-3xl font-bold tracking-tight text-amber-600 tabular-nums dark:text-amber-400">
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <p className="font-display text-2xl font-bold tracking-tight text-amber-600 tabular-nums sm:text-[28px] dark:text-amber-400">
               {kpis ? formatNumber(kpis.skus_sem_compra) : '—'}
             </p>
-            <span className="font-mono text-xs font-semibold text-amber-600/80 tabular-nums dark:text-amber-400/90">
+            <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums dark:text-slate-400">
               {pctSemCompra.toFixed(1).replace('.', ',')}%
             </span>
           </div>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            Sem data de compra •{' '}
-            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-              {kpis ? formatNumber(kpis.skus_compra_antiga_90d) : '0'}
-            </span>{' '}
-            &gt; 90 dias
+            {kpis ? `${formatNumber(kpis.skus_compra_antiga_90d)} sem compra há mais de 90 dias` : '—'}
           </p>
         </button>
 
-        {/* 6. Margem Crítica (<15%) */}
+        {/* 6. Margem < 15% */}
         <button
           type="button"
           onClick={() =>
@@ -1020,36 +1000,34 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               faixaMargem: p.faixaMargem === 'baixa' ? 'todas' : 'baixa',
             }))
           }
-          className={`min-w-0 rounded-2xl border p-5 text-left transition ${
+          className={`min-w-0 rounded-xl border p-4 text-left transition sm:p-5 ${
             filtros.faixaMargem === 'baixa' || filtros.faixaMargem === 'negativa'
-              ? 'border-rose-500/60 bg-rose-500/10 shadow-card-light dark:bg-rose-500/15 dark:shadow-card-dark'
-              : 'border-slate-200/90 bg-white shadow-card-light hover:border-rose-500/45 dark:border-slate-800/90 dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-rose-500/45'
+              ? 'border-slate-900 bg-white shadow-card-light dark:border-white/30 dark:bg-surface-850 dark:shadow-card-dark'
+              : 'border-slate-200/90 bg-white shadow-card-light hover:border-slate-300 dark:border-white/[0.08] dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-white/[0.16]'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Margem Crítica (&lt; 15%)
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Margem abaixo de 15%
             </span>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/12 text-rose-600 dark:text-rose-400">
-              <TrendingDown className="h-4 w-4" />
-            </div>
+            <TrendingDown className="h-4 w-4 shrink-0 text-rose-500" />
           </div>
-          <div className="mt-3 flex items-baseline justify-between gap-2">
-            <p className="font-display text-3xl font-bold tracking-tight text-rose-600 tabular-nums dark:text-rose-400">
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <p className="font-display text-2xl font-bold tracking-tight text-rose-600 tabular-nums sm:text-[28px] dark:text-rose-400">
               {kpis ? formatNumber(kpis.skus_margem_critica) : '—'}
             </p>
-            <span className="font-mono text-xs font-semibold text-rose-600/80 tabular-nums dark:text-rose-400/90">
+            <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums dark:text-slate-400">
               {pctMargemCritica.toFixed(1).replace('.', ',')}%
             </span>
           </div>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            Itens em atenção comercial / revisão
+            Itens para revisão de preço ou custo
           </p>
         </button>
       </section>
 
-      {/* Diversity Strip (safe responsive grid: 2 -> 3 -> 5 cols) */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {/* Structure Counts */}
+      <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
         {[
           { label: 'Departamentos', value: kpis?.total_dptos ?? 0, icon: Layers },
           { label: 'Grupos', value: kpis?.total_grupos ?? 0, icon: FolderTree },
@@ -1061,13 +1039,13 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           return (
             <div
               key={item.label}
-              className="lakan-card flex items-center justify-between gap-2 px-4 py-3"
+              className="lakan-card flex items-center justify-between gap-2 px-3.5 py-2.5"
             >
-              <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
-                <Icon className="h-4 w-4 shrink-0 text-emerald-500" />
+              <div className="flex min-w-0 items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <span className="truncate">{item.label}</span>
               </div>
-              <span className="shrink-0 font-mono text-sm font-bold text-slate-900 tabular-nums dark:text-white">
+              <span className="shrink-0 font-mono text-sm font-semibold text-slate-900 tabular-nums dark:text-white">
                 {formatNumber(item.value)}
               </span>
             </div>
@@ -1075,27 +1053,21 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
         })}
       </section>
 
-      {/* Margin Distribution Bar */}
+      {/* Margin Distribution */}
       <section className="lakan-card p-4 sm:p-5">
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="font-display text-sm font-semibold tracking-tight text-slate-800 dark:text-slate-100">
-              Distribuição por Faixa de Margem Comercial
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Clique em qualquer faixa abaixo para filtrar o dashboard instantaneamente.
-            </p>
-          </div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
+            Distribuição de Margem
+          </h2>
           <span className="text-xs text-slate-500 dark:text-slate-400">
-            Última compra no recorte:{' '}
-            <strong className="font-mono text-slate-700 dark:text-slate-200">
+            Última compra:{' '}
+            <strong className="font-mono font-medium text-slate-700 dark:text-slate-200">
               {kpis?.ultima_compra_recente ? formatDateBR(kpis.ultima_compra_recente) : '—'}
             </strong>
           </span>
         </div>
 
-        {/* Stacked Progress Bar */}
-        <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
+        <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
           {(dashboard?.distribuicao_margem ?? []).map((bucket) => {
             const pct = calcPct(bucket.quantidade, totalRecorte);
             if (pct <= 0) return null;
@@ -1104,7 +1076,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               <button
                 key={bucket.faixa}
                 type="button"
-                title={`${bucket.label}: ${formatNumber(bucket.quantidade)} SKUs (${pct}%)`}
+                title={`${bucket.label}: ${formatNumber(bucket.quantidade)} (${pct}%)`}
                 onClick={() =>
                   setFiltros((p) => ({
                     ...p,
@@ -1118,8 +1090,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           })}
         </div>
 
-        {/* Legend Clickable Cards (safe responsive grid: 2 -> 3 -> 5 cols) */}
-        <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
           {(dashboard?.distribuicao_margem ?? []).map((bucket) => {
             const meta = MARGEM_META[bucket.faixa];
             const pct = calcPct(bucket.quantidade, totalRecorte);
@@ -1134,20 +1105,20 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
                     faixaMargem: p.faixaMargem === bucket.faixa ? 'todas' : bucket.faixa,
                   }))
                 }
-                className={`min-w-0 rounded-xl border p-3 text-left transition ${
+                className={`min-w-0 rounded-lg border p-2.5 text-left transition ${
                   active
                     ? meta.activeBg
-                    : 'border-slate-200/80 bg-slate-50/60 hover:border-slate-300 dark:border-slate-800 dark:bg-surface-950/50 dark:hover:border-slate-700'
+                    : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 dark:border-white/[0.06] dark:bg-surface-950/40 dark:hover:border-white/[0.14]'
                 }`}
               >
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${meta.dot}`} />
-                  <span className="truncate text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  <span className="truncate text-[11px] font-medium text-slate-600 dark:text-slate-300">
                     {meta.shortLabel}
                   </span>
                 </div>
-                <div className="mt-2 flex items-baseline justify-between gap-2">
-                  <span className={`font-mono text-base font-bold tabular-nums ${meta.text}`}>
+                <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                  <span className={`font-mono text-sm font-bold tabular-nums ${meta.text}`}>
                     {formatNumber(bucket.quantidade)}
                   </span>
                   <span className="font-mono text-[11px] text-slate-400 tabular-nums">
@@ -1160,21 +1131,16 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
         </div>
       </section>
 
-      {/* Interactive Breakdown Charts (2-Column Grid) */}
+      {/* Breakdown Rankings */}
       <section className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        {/* Left: Hierarchy Ranking */}
+        {/* Left: Hierarchy */}
         <div className="lakan-card p-4 sm:p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="min-w-0">
-              <h2 className="font-display text-sm font-semibold tracking-tight text-slate-800 dark:text-slate-100">
-                Ranking por Hierarquia Comercial
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Clique em uma barra para filtrar o dashboard por esse nível.
-              </p>
-            </div>
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
+              Hierarquia Comercial
+            </h2>
 
-            <div className="inline-flex shrink-0 rounded-xl border border-slate-200/90 bg-slate-50 p-1 dark:border-slate-800 dark:bg-surface-950">
+            <div className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-white/[0.08] dark:bg-surface-950">
               {(
                 [
                   { id: 'dpto', label: 'Deptos' },
@@ -1186,10 +1152,10 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
                   key={tab.id}
                   type="button"
                   onClick={() => setHierarchyTab(tab.id)}
-                  className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
                     hierarchyTab === tab.id
-                      ? 'bg-emerald-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                      ? 'bg-white text-slate-900 shadow-sm dark:bg-surface-800 dark:text-white'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -1203,8 +1169,8 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               items={dashboard?.top_departamentos ?? []}
               totalSkus={totalRecorte}
               activeName={filtros.dpto}
-              accentClass="bg-emerald-500/85"
-              emptyText="Importe a planilha ou limpe os filtros para visualizar o ranking por Departamento."
+              accentClass="bg-emerald-500/80"
+              emptyText="Nenhum departamento encontrado."
               onSelect={handleDptoChange}
             />
           )}
@@ -1214,8 +1180,8 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               items={dashboard?.top_grupos ?? []}
               totalSkus={totalRecorte}
               activeName={filtros.grupo}
-              accentClass="bg-teal-500/85"
-              emptyText="Nenhum grupo encontrado para o recorte atual."
+              accentClass="bg-teal-500/80"
+              emptyText="Nenhum grupo encontrado."
               onSelect={handleGrupoChange}
               subtitleKey="dpto"
             />
@@ -1226,27 +1192,22 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               items={dashboard?.top_subgrupos ?? []}
               totalSkus={totalRecorte}
               activeName={filtros.subgrupo}
-              accentClass="bg-cyan-500/85"
-              emptyText="Nenhum subgrupo encontrado para o recorte atual."
+              accentClass="bg-cyan-500/80"
+              emptyText="Nenhum subgrupo encontrado."
               onSelect={handleSubgrupoChange}
               subtitleKey="grupo"
             />
           )}
         </div>
 
-        {/* Right: Brands & Suppliers Ranking */}
+        {/* Right: Brands & Suppliers */}
         <div className="lakan-card p-4 sm:p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="min-w-0">
-              <h2 className="font-display text-sm font-semibold tracking-tight text-slate-800 dark:text-slate-100">
-                Ranking por Marca &amp; Fornecedor
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Concentração de SKUs, margem média e ticket por marca ou fornecedor.
-              </p>
-            </div>
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
+              Marcas e Fornecedores
+            </h2>
 
-            <div className="inline-flex shrink-0 rounded-xl border border-slate-200/90 bg-slate-50 p-1 dark:border-slate-800 dark:bg-surface-950">
+            <div className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-white/[0.08] dark:bg-surface-950">
               {(
                 [
                   { id: 'marca', label: 'Marcas' },
@@ -1257,10 +1218,10 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
                   key={tab.id}
                   type="button"
                   onClick={() => setBrandTab(tab.id)}
-                  className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
                     brandTab === tab.id
-                      ? 'bg-sky-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                      ? 'bg-white text-slate-900 shadow-sm dark:bg-surface-800 dark:text-white'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -1274,8 +1235,8 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               items={dashboard?.top_marcas ?? []}
               totalSkus={totalRecorte}
               activeName={filtros.marca}
-              accentClass="bg-sky-500/85"
-              emptyText="Importe a planilha ou ajuste os filtros para visualizar o ranking por Marca."
+              accentClass="bg-sky-500/80"
+              emptyText="Nenhuma marca encontrada."
               onSelect={handleMarcaChange}
             />
           )}
@@ -1285,95 +1246,86 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               items={dashboard?.top_fornecedores ?? []}
               totalSkus={totalRecorte}
               activeName={filtros.fornec}
-              accentClass="bg-indigo-500/85"
-              emptyText="Nenhum fornecedor encontrado para o recorte atual."
+              accentClass="bg-indigo-500/80"
+              emptyText="Nenhum fornecedor encontrado."
               onSelect={(fornec) => setFiltros((p) => ({ ...p, fornec }))}
             />
           )}
         </div>
       </section>
 
-      {/* Commercial Attention Radar: Lowest Margin SKUs */}
+      {/* Lowest Margin SKUs */}
       <section className="lakan-card">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-5 py-3.5 dark:border-slate-800/90">
-          <div className="flex items-center gap-2">
-            <TrendingDown className="h-4 w-4 text-rose-500" />
-            <h2 className="font-display text-sm font-semibold tracking-tight text-slate-800 dark:text-slate-100">
-              Radar de Atenção Comercial — Menores Margens
-            </h2>
-          </div>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            Top 8 SKUs com menor margem no filtro atual
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3 sm:px-5 dark:border-white/[0.07]">
+          <h2 className="font-display text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
+            Menores Margens do Recorte
+          </h2>
+          <span className="text-xs text-slate-400">Top 8 itens</span>
         </div>
 
-        <div className="overflow-x-auto rounded-b-2xl">
+        <div className="overflow-x-auto rounded-b-xl">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200/80 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800/90 dark:bg-surface-950/60 dark:text-slate-400">
-                <th className="whitespace-nowrap px-4 py-3">Código</th>
-                <th className="px-4 py-3">Produto / Marca</th>
-                <th className="px-4 py-3">Depto / Grupo</th>
-                <th className="whitespace-nowrap px-4 py-3 text-right">Custo</th>
-                <th className="whitespace-nowrap px-4 py-3 text-right">Pr. Venda</th>
-                <th className="whitespace-nowrap px-4 py-3 text-right">Margem</th>
-                <th className="whitespace-nowrap px-4 py-3">Últ. Compra</th>
-                {onOpenInCatalog && <th className="whitespace-nowrap px-4 py-3 text-right">Ação</th>}
+              <tr className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:border-white/[0.07] dark:bg-surface-950/60 dark:text-slate-400">
+                <th className="whitespace-nowrap px-4 py-2.5">Código</th>
+                <th className="px-4 py-2.5">Produto</th>
+                <th className="px-4 py-2.5">Departamento / Grupo</th>
+                <th className="whitespace-nowrap px-4 py-2.5 text-right">Custo</th>
+                <th className="whitespace-nowrap px-4 py-2.5 text-right">Venda</th>
+                <th className="whitespace-nowrap px-4 py-2.5 text-right">Margem</th>
+                <th className="whitespace-nowrap px-4 py-2.5">Últ. Compra</th>
+                {onOpenInCatalog && <th className="whitespace-nowrap px-4 py-2.5 text-right" />}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+            <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
               {(dashboard?.alertas_margem ?? []).length === 0 ? (
                 <tr>
                   <td
                     colSpan={onOpenInCatalog ? 8 : 7}
-                    className="px-5 py-10 text-center text-xs text-slate-400"
+                    className="px-4 py-8 text-center text-xs text-slate-400"
                   >
-                    {isEmptyBase
-                      ? 'Faça a carga da planilha acima para ativar o radar de margens críticas.'
-                      : 'Nenhum SKU com preço e margem informados para o recorte atual.'}
+                    Nenhum registro encontrado.
                   </td>
                 </tr>
               ) : (
                 (dashboard?.alertas_margem ?? []).map((item) => (
                   <tr
                     key={item.codigo}
-                    className="transition hover:bg-slate-50/80 dark:hover:bg-surface-850/60"
+                    className="transition hover:bg-slate-50/80 dark:hover:bg-white/[0.02]"
                   >
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-300">
                       {item.codigo}
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="max-w-xs truncate font-semibold text-slate-900 dark:text-white">
+                    <td className="px-4 py-2.5">
+                      <div className="max-w-xs truncate font-medium text-slate-900 dark:text-slate-100">
                         {item.descricao}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-slate-400">
-                        {item.marca || 'Sem Marca'}
-                      </div>
+                      <div className="text-[11px] text-slate-400">{item.marca || 'Sem Marca'}</div>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
+                    <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
                       <div className="truncate">{item.dpto || '—'}</div>
-                      <div className="truncate text-[11px] opacity-80">{item.grupo || '—'}</div>
+                      <div className="truncate text-[11px] opacity-75">{item.grupo || '—'}</div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
                       {formatCurrency(item.custo_empresa)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
                       {formatCurrency(item.pr_venda)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right">
                       <MarginBadge margem={item.margem} />
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">
+                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-500 dark:text-slate-400">
                       {formatDateBR(item.ult_comp)}
                     </td>
                     {onOpenInCatalog && (
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right">
                         <button
                           type="button"
                           onClick={() => onOpenInCatalog({}, String(item.codigo))}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-emerald-500/50 hover:text-emerald-600 dark:border-slate-700 dark:text-slate-300 dark:hover:text-emerald-400"
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-white/[0.1] dark:text-slate-300 dark:hover:bg-white/[0.06] dark:hover:text-white"
                         >
-                          Abrir
+                          Ver
                           <ArrowUpRight className="h-3 w-3" />
                         </button>
                       </td>
@@ -1386,72 +1338,65 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
         </div>
       </section>
 
-      {/* ETL Audit Log Table */}
+      {/* Import History */}
       <section className="lakan-card">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-5 py-3.5 dark:border-slate-800/90">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3 sm:px-5 dark:border-white/[0.07]">
           <div className="flex items-center gap-2">
-            <FileSpreadsheet className="h-4 w-4 text-emerald-500" />
-            <h2 className="font-display text-sm font-semibold tracking-tight text-slate-800 dark:text-slate-100">
-              Histórico de Cargas Excel (op_cargas_log)
+            <FileSpreadsheet className="h-4 w-4 text-slate-400" />
+            <h2 className="font-display text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
+              Histórico de Importações
             </h2>
           </div>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            Atualizado: {kpis ? formatDateTimeBR(kpis.ultima_atualizacao) : '—'}
-          </span>
+          <span className="text-xs text-slate-400">{logs.length} registros</span>
         </div>
 
-        <div className="overflow-x-auto rounded-b-2xl">
+        <div className="overflow-x-auto rounded-b-xl">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200/80 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800/90 dark:bg-surface-950/60 dark:text-slate-400">
-                <th className="whitespace-nowrap px-4 py-3">Data / Hora</th>
-                <th className="px-4 py-3">Arquivo / Aba</th>
-                <th className="whitespace-nowrap px-4 py-3 text-right">Lidos</th>
-                <th className="whitespace-nowrap px-4 py-3 text-right">Enviados</th>
-                <th className="whitespace-nowrap px-4 py-3 text-right">Erros</th>
-                <th className="whitespace-nowrap px-4 py-3 text-right">Duração</th>
-                <th className="whitespace-nowrap px-4 py-3">Status</th>
-                <th className="px-4 py-3">Mensagem</th>
+              <tr className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:border-white/[0.07] dark:bg-surface-950/60 dark:text-slate-400">
+                <th className="whitespace-nowrap px-4 py-2.5">Data / Hora</th>
+                <th className="px-4 py-2.5">Arquivo</th>
+                <th className="whitespace-nowrap px-4 py-2.5 text-right">Lidos</th>
+                <th className="whitespace-nowrap px-4 py-2.5 text-right">Importados</th>
+                <th className="whitespace-nowrap px-4 py-2.5 text-right">Erros</th>
+                <th className="whitespace-nowrap px-4 py-2.5 text-right">Tempo</th>
+                <th className="whitespace-nowrap px-4 py-2.5">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+            <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
               {logs.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-10 text-center text-xs text-slate-400">
-                    Nenhuma carga registrada ainda. Use o botão{' '}
-                    <strong className="text-slate-600 dark:text-slate-200">
-                      Selecionar .ZIP ou .XLSX
-                    </strong>{' '}
-                    acima para importar a planilha.
+                  <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-400">
+                    Nenhuma importação registrada.
                   </td>
                 </tr>
               ) : (
                 logs.map((log) => (
-                  <tr key={log.id} className="transition hover:bg-slate-50/60 dark:hover:bg-surface-850/40">
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
+                  <tr key={log.id} className="transition hover:bg-slate-50/60 dark:hover:bg-white/[0.02]">
+                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-300">
                       {formatDateTimeBR(log.executado_em)}
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
+                    <td className="px-4 py-2.5">
+                      <div className="font-mono text-xs font-medium text-slate-900 dark:text-slate-100">
                         {log.arquivo}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-slate-400">{log.aba || '—'}</div>
+                      <div className="text-[11px] text-slate-400">{log.aba || '—'}</div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums">
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums">
                       {formatNumber(log.total_lido)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right font-mono font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
                       {formatNumber(log.total_enviado)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-rose-600 tabular-nums dark:text-rose-400">
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono text-rose-600 tabular-nums dark:text-rose-400">
                       {formatNumber(log.total_erros)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-slate-500 tabular-nums">
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono text-slate-500 tabular-nums">
                       {log.duracao_segundos !== null ? `${log.duracao_segundos}s` : '—'}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="whitespace-nowrap px-4 py-2.5">
                       <span
-                        className={`inline-flex rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        className={`inline-flex rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
                           log.status === 'sucesso'
                             ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                             : log.status === 'parcial'
@@ -1462,45 +1407,12 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
                         {log.status}
                       </span>
                     </td>
-                    <td className="max-w-xs truncate px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
-                      {log.mensagem || '—'}
-                    </td>
                   </tr>
                 ))
               )}
             </tbody>
           </table>
         </div>
-      </section>
-
-      {/* Collapsible Quick ETL CLI Reference */}
-      <section className="lakan-card">
-        <button
-          type="button"
-          onClick={() => setShowCliRef((v) => !v)}
-          className="flex w-full items-center justify-between px-5 py-3.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200"
-        >
-          <span className="flex items-center gap-2">
-            <Terminal className="h-4 w-4 text-emerald-500" />
-            Referência Rápida de Carga via Python ETL (.xlsx ou .zip)
-          </span>
-          {showCliRef ? (
-            <ChevronUp className="h-4 w-4 text-slate-400" />
-          ) : (
-            <ChevronDown className="h-4 w-4 text-slate-400" />
-          )}
-        </button>
-        {showCliRef && (
-          <div className="border-t border-slate-200/80 p-4 dark:border-slate-800/90">
-            <pre className="overflow-x-auto rounded-xl bg-slate-950 p-3.5 font-mono text-[11px] leading-relaxed text-emerald-300">
-{`# 1. Execute sql/01_schema_varejo.sql no SQL Editor do Supabase
-# 2. Importe diretamente a planilha .xlsx ou um arquivo .zip contendo a planilha:
-etl/.venv/bin/python etl/importar_cadastro.py --arquivo cadastro_padronizado_varejo-v2.xlsx
-# ou a partir de um .zip:
-etl/.venv/bin/python etl/importar_cadastro.py --arquivo seu_arquivo.zip`}
-            </pre>
-          </div>
-        )}
       </section>
     </div>
   );

@@ -11,15 +11,15 @@ export default {
       },
       colors: {
         surface: {
-          950: '#080C14',
-          900: '#0E1420',
-          850: '#131B2C',
-          800: '#1A2438',
+          950: '#0B0E14',
+          900: '#111621',
+          850: '#161C2A',
+          800: '#1D2536',
         },
       },
       boxShadow: {
-        'card-dark': '0 1px 2px 0 rgba(0, 0, 0, 0.35), inset 0 1px 0 0 rgba(255, 255, 255, 0.04)',
-        'card-light': '0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04)',
+        'card-dark': '0 1px 2px 0 rgba(0, 0, 0, 0.28)',
+        'card-light': '0 1px 2px 0 rgba(15, 23, 42, 0.05)',
       },
     },
   },

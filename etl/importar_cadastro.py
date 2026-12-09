@@ -131,6 +131,54 @@ def limpar_texto(valor: Any) -> str | None:
     return texto
 
 
+def normalizar_unidade_venda(
+    descricao: str | None,
+    unidade_bruta: str | None,
+    ean: str | None,
+    peso_liq: float | None,
+    dpto: str | None,
+) -> str:
+    """Classifica unidade de venda: KG apenas para pesáveis de balança; embalados/unitários são UN."""
+    desc = (descricao or "").upper()
+    clean_ean = (ean or "").strip()
+    un = (unidade_bruta or "").strip().upper()
+    dep = (dpto or "").strip()
+
+    has_standalone_kg = bool(re.search(r"(?:^|[^A-Z0-9])(KG|QUILO)(?:$|[^A-Z0-9])", desc)) and not bool(
+        re.search(r"[0-9]+(?:[.,][0-9]+)?\s*(KG|QUILO)(?:$|[^A-Z0-9])", desc)
+    )
+    has_granel = bool(re.search(r"(?:^|[^A-Z0-9])GRANEL(?:$|[^A-Z0-9])", desc))
+    has_fixed_unit_cue = bool(
+        re.search(r"(?:^|[^A-Z])(UN|UND|UNID|CADA|MACO|PCT\s*[0-9]|PTE\s*[0-9]|C/[0-9]+)(?:[^A-Z0-9]|$)", desc)
+    )
+
+    if (has_standalone_kg or has_granel) and not has_fixed_unit_cue:
+        return "KG"
+
+    is_plu_or_no_ean = clean_ean == "" or len(clean_ean) <= 7 or clean_ean.startswith("2")
+    has_fixed_measure = bool(
+        re.search(r"[0-9]+(?:[.,][0-9]+)?\s*(G|GR|KG|ML|L|LT|UN|UND)(?:$|[^A-Z0-9])", desc)
+    )
+    has_pack_term = bool(
+        re.search(
+            r"(?:^|[^A-Z])(UN|UND|UNID|PCT|PTE|PT|CX|CAIXA|BDJ|BANDEJA|KIT|CADA|LTA|LATA|GFA|PET|FD|SC)(?:[^A-Z]|$)",
+            desc,
+        )
+    )
+
+    if (
+        dep in {"Açougue", "Peixaria"}
+        and is_plu_or_no_ean
+        and un in {"", "KG"}
+        and (peso_liq is None or peso_liq in {0, 0.0, 1, 1.0})
+        and not has_fixed_measure
+        and not has_pack_term
+    ):
+        return "KG"
+
+    return "UN"
+
+
 def limpar_numero(valor: Any, casas: int = 2) -> float | None:
     if valor is None:
         return None
@@ -271,6 +319,16 @@ def transformar_dataframe(
         df_proc[col_num] = df_proc[col_num].apply(lambda v, c=casas: limpar_numero(v, c))
 
     df_proc["ult_comp"] = df_proc["ult_comp"].apply(limpar_data)
+    df_proc["unidade"] = df_proc.apply(
+        lambda row: normalizar_unidade_venda(
+            row.get("descricao"),
+            row.get("unidade"),
+            row.get("ean"),
+            row.get("peso_liq"),
+            row.get("dpto"),
+        ),
+        axis=1,
+    )
 
     # Detecta se a margem veio em formato decimal do Excel (ex.: 0.285 = 28.5%)
     if not manter_margem_bruta:

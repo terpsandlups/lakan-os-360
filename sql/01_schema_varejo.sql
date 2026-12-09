@@ -102,6 +102,67 @@ CREATE INDEX IF NOT EXISTS idx_cad_produtos_status_classif
   ON public.cad_produtos (status_classif)
   WHERE status_classif IS NOT NULL AND status_classif <> '';
 
+CREATE INDEX IF NOT EXISTS idx_cad_produtos_unidade
+  ON public.cad_produtos (unidade);
+
+-- Validação canônica de Unidade de Venda: KG (apenas pesáveis) vs UN (unitários)
+CREATE OR REPLACE FUNCTION public.normalizar_unidade_venda(
+  p_descricao TEXT,
+  p_unidade   TEXT DEFAULT NULL,
+  p_ean       TEXT DEFAULT NULL,
+  p_peso_liq  NUMERIC DEFAULT NULL,
+  p_dpto      TEXT DEFAULT NULL
+)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SET search_path = public
+AS $fn$
+  SELECT CASE
+    WHEN (
+      (
+        upper(coalesce(p_descricao, '')) ~ '(^|[^A-Z0-9])(KG|QUILO)($|[^A-Z0-9])'
+        AND upper(coalesce(p_descricao, '')) !~ '[0-9]+([.,][0-9]+)?\s*(KG|QUILO)($|[^A-Z0-9])'
+      )
+      OR upper(coalesce(p_descricao, '')) ~ '(^|[^A-Z0-9])GRANEL($|[^A-Z0-9])'
+    )
+    AND upper(coalesce(p_descricao, '')) !~ '(^|[^A-Z])(UN|UND|UNID|CADA|MACO|PCT\s*[0-9]|PTE\s*[0-9]|C/[0-9]+)([^A-Z0-9]|$)'
+    THEN 'KG'
+    WHEN coalesce(p_dpto, '') IN ('Açougue', 'Peixaria')
+      AND (btrim(coalesce(p_ean, '')) = '' OR length(btrim(coalesce(p_ean, ''))) <= 7 OR btrim(coalesce(p_ean, '')) LIKE '2%')
+      AND upper(btrim(coalesce(p_unidade, ''))) IN ('', 'KG')
+      AND coalesce(p_peso_liq, 0) IN (0, 1)
+      AND upper(coalesce(p_descricao, '')) !~ '[0-9]+([.,][0-9]+)?\s*(G|GR|KG|ML|L|LT|UN|UND)($|[^A-Z0-9])'
+      AND upper(coalesce(p_descricao, '')) !~ '(^|[^A-Z])(UN|UND|UNID|PCT|PTE|PT|CX|CAIXA|BDJ|BANDEJA|KIT|CADA|LTA|LATA|GFA|PET|FD|SC)([^A-Z]|$)'
+    THEN 'KG'
+    ELSE 'UN'
+  END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.trg_normalizar_unidade_cad_produtos()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $fn$
+BEGIN
+  NEW.unidade := public.normalizar_unidade_venda(
+    NEW.descricao,
+    NEW.unidade,
+    NEW.ean,
+    NEW.peso_liq,
+    NEW.dpto
+  );
+  RETURN NEW;
+END;
+$fn$;
+
+DROP TRIGGER IF EXISTS normalizar_unidade_cad_produtos ON public.cad_produtos;
+CREATE TRIGGER normalizar_unidade_cad_produtos
+  BEFORE INSERT OR UPDATE ON public.cad_produtos
+  FOR EACH ROW
+  EXECUTE FUNCTION public.trg_normalizar_unidade_cad_produtos();
+
 -- ============================================================================
 -- TABELA: op_listas (Contagens, Pedidos de Rebaixa, Orçamentos e Auditorias)
 -- ============================================================================
@@ -185,7 +246,8 @@ CREATE OR REPLACE FUNCTION public.buscar_produtos(
   p_marca         TEXT DEFAULT NULL,
   p_limite        INT DEFAULT 100,
   p_subgrupo      TEXT DEFAULT NULL,
-  p_apenas_ativos BOOLEAN DEFAULT FALSE
+  p_apenas_ativos BOOLEAN DEFAULT FALSE,
+  p_unidade       TEXT DEFAULT NULL
 )
 RETURNS TABLE (
   codigo          BIGINT,
@@ -219,6 +281,7 @@ DECLARE
   v_codigo      BIGINT := NULL;
   v_tokens      TEXT[];
   v_limite      INT := LEAST(GREATEST(coalesce(p_limite, 100), 1), 500);
+  v_unidade     TEXT := NULLIF(upper(btrim(coalesce(p_unidade, ''))), '');
 BEGIN
   IF v_termo_raw IS NOT NULL THEN
     v_termo_norm := lower(public.f_unaccent(v_termo_raw));
@@ -247,6 +310,7 @@ BEGIN
       AND (p_grupo IS NULL OR p.grupo = p_grupo)
       AND (p_subgrupo IS NULL OR p.subgrupo = p_subgrupo)
       AND (p_marca IS NULL OR p.marca = p_marca)
+      AND (v_unidade IS NULL OR upper(coalesce(p.unidade, 'UN')) = v_unidade)
       AND (
         NOT p_apenas_ativos
         OR (
@@ -280,6 +344,7 @@ BEGIN
     AND (p_grupo IS NULL OR p.grupo = p_grupo)
     AND (p_subgrupo IS NULL OR p.subgrupo = p_subgrupo)
     AND (p_marca IS NULL OR p.marca = p_marca)
+    AND (v_unidade IS NULL OR upper(coalesce(p.unidade, 'UN')) = v_unidade)
     AND (
       NOT p_apenas_ativos
       OR (
@@ -427,7 +492,8 @@ CREATE OR REPLACE FUNCTION public.dashboard_catalogo(
   p_status_classif TEXT DEFAULT NULL,
   p_situacao       TEXT DEFAULT 'todos',
   p_ean_filtro     TEXT DEFAULT 'todos',
-  p_faixa_margem   TEXT DEFAULT 'todas'
+  p_faixa_margem   TEXT DEFAULT 'todas',
+  p_unidade        TEXT DEFAULT 'todas'
 )
 RETURNS JSONB
 LANGUAGE sql
@@ -445,6 +511,7 @@ AS $$
       p.grupo,
       p.subgrupo,
       p.fornec,
+      p.unidade,
       p.status_classif,
       p.pr_venda,
       p.custo_empresa,
@@ -463,8 +530,13 @@ AS $$
       AND (p_grupo IS NULL OR p.grupo = p_grupo)
       AND (p_subgrupo IS NULL OR p.subgrupo = p_subgrupo)
       AND (p_marca IS NULL OR p.marca = p_marca)
+      AND (v_unidade IS NULL OR upper(coalesce(p.unidade, 'UN')) = v_unidade)
       AND (p_fornec IS NULL OR p.fornec = p_fornec)
       AND (p_status_classif IS NULL OR p.status_classif = p_status_classif)
+      AND (
+        coalesce(p_unidade, 'todas') = 'todas'
+        OR upper(coalesce(p.unidade, 'UN')) = upper(p_unidade)
+      )
       AND (
         coalesce(p_situacao, 'todos') = 'todos'
         OR (
@@ -506,6 +578,8 @@ AS $$
         'skus_com_ean', count(*) FILTER (WHERE has_ean),
         'skus_sem_preco', count(*) FILTER (WHERE coalesce(pr_venda, 0) <= 0),
         'skus_margem_critica', count(*) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0 AND margem < 15),
+        'skus_unitarios', count(*) FILTER (WHERE coalesce(unidade, 'UN') = 'UN'),
+        'skus_pesaveis', count(*) FILTER (WHERE unidade = 'KG'),
         'margem_media', round(avg(margem) FILTER (WHERE margem IS NOT NULL AND coalesce(pr_venda, 0) > 0)::numeric, 2),
         'preco_medio', round(avg(pr_venda) FILTER (WHERE coalesce(pr_venda, 0) > 0)::numeric, 2),
         'custo_medio', round(avg(custo_empresa) FILTER (WHERE coalesce(custo_empresa, 0) > 0)::numeric, 2),
@@ -704,10 +778,10 @@ REVOKE ALL ON public.op_listas       FROM anon, public;
 REVOKE ALL ON public.op_lista_itens  FROM anon, public;
 REVOKE ALL ON public.op_cargas_log   FROM anon, public;
 
-REVOKE ALL ON FUNCTION public.buscar_produtos(TEXT, TEXT, TEXT, TEXT, INT, TEXT, BOOLEAN) FROM anon, public;
+REVOKE ALL ON FUNCTION public.buscar_produtos(TEXT, TEXT, TEXT, TEXT, INT, TEXT, BOOLEAN, TEXT) FROM anon, public;
 REVOKE ALL ON FUNCTION public.listar_filtros_cascata(TEXT, TEXT, TEXT) FROM anon, public;
 REVOKE ALL ON FUNCTION public.resumo_catalogo() FROM anon, public;
-REVOKE ALL ON FUNCTION public.dashboard_catalogo(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) FROM anon, public;
+REVOKE ALL ON FUNCTION public.dashboard_catalogo(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) FROM anon, public;
 
 -- Concede acesso controlado apenas para usuários autenticados
 GRANT SELECT, INSERT, UPDATE ON public.cad_produtos TO authenticated;
@@ -715,10 +789,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.op_listas TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.op_lista_itens TO authenticated;
 GRANT SELECT, INSERT ON public.op_cargas_log TO authenticated;
 
-GRANT EXECUTE ON FUNCTION public.buscar_produtos(TEXT, TEXT, TEXT, TEXT, INT, TEXT, BOOLEAN) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.buscar_produtos(TEXT, TEXT, TEXT, TEXT, INT, TEXT, BOOLEAN, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.listar_filtros_cascata(TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.resumo_catalogo() TO authenticated;
-GRANT EXECUTE ON FUNCTION public.dashboard_catalogo(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.dashboard_catalogo(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
 
 -- Políticas RLS: cad_produtos (leitura e importação para authenticated)
 DROP POLICY IF EXISTS "cad_produtos_select_authenticated" ON public.cad_produtos;

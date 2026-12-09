@@ -27,6 +27,21 @@ export function formatNumber(value: number | null | undefined): string {
   return numberFormatter.format(value);
 }
 
+export function formatPesoEmbalagem(pesoKg: number | null | undefined): string | null {
+  if (pesoKg === null || pesoKg === undefined || Number.isNaN(pesoKg) || pesoKg <= 0) {
+    return null;
+  }
+  if (pesoKg < 1) {
+    const gramas = Math.round(pesoKg * 1000);
+    return `${formatNumber(gramas)} g`;
+  }
+  return `${formatNumber(Number(pesoKg.toFixed(3)))} kg`;
+}
+
+export function isPesavel(unidade: string | null | undefined): boolean {
+  return (unidade ?? '').trim().toUpperCase() === 'KG';
+}
+
 export function formatDateBR(dateStr: string | null | undefined): string {
   if (!dateStr) return 'Sem compra';
   const clean = dateStr.slice(0, 10);
