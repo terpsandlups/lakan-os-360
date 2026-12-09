@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -13,12 +13,9 @@ import {
   Loader2,
   Percent,
   RefreshCw,
-  RotateCcw,
-  SlidersHorizontal,
   Tag,
   TrendingDown,
   Upload,
-  X,
 } from 'lucide-react';
 import {
   formatCurrency,
@@ -44,6 +41,13 @@ import type {
   SituacaoDashboard,
   UnidadeFiltroDashboard,
 } from '../types/erp';
+import {
+  ClearFiltersButton,
+  FilterBar,
+  FilterPill,
+  Segmented,
+  type FilterOption,
+} from './FilterControls';
 import { MarginBadge } from './MarginBadge';
 
 interface StatusPageProps {
@@ -65,22 +69,29 @@ const INITIAL_DASHBOARD_FILTERS: DashboardFiltrosState = {
   unidade: 'todas',
 };
 
-const SITUACAO_OPTIONS: Array<{ value: SituacaoDashboard; label: string }> = [
-  { value: 'todos', label: 'Todos' },
+const SITUACAO_OPTIONS: FilterOption[] = [
   { value: 'ativos', label: 'Ativos' },
   { value: 'sem_compra', label: 'Sem compra' },
   { value: 'sem_compra_90d', label: '> 90d s/ compra' },
   { value: 'sem_preco', label: 'Sem preço' },
 ];
 
+const MARGEM_OPTIONS: FilterOption[] = [
+  { value: 'negativa', label: 'Negativa (< 0%)' },
+  { value: 'baixa', label: 'Baixa (0–15%)' },
+  { value: 'saudavel', label: 'Saudável (15–30%)' },
+  { value: 'alta', label: 'Alta (> 30%)' },
+  { value: 'sem_margem', label: 'Sem margem' },
+];
+
 const UNIDADE_OPTIONS: Array<{ value: UnidadeFiltroDashboard; label: string }> = [
   { value: 'todas', label: 'Todas' },
-  { value: 'UN', label: 'UN (Unitário)' },
-  { value: 'KG', label: 'KG (Pesável)' },
+  { value: 'UN', label: 'UN' },
+  { value: 'KG', label: 'KG' },
 ];
 
 const EAN_OPTIONS: Array<{ value: EanFiltroDashboard; label: string }> = [
-  { value: 'todos', label: 'Todos' },
+  { value: 'todos', label: 'EAN: Todos' },
   { value: 'com_ean', label: 'Com EAN' },
   { value: 'sem_ean', label: 'Sem EAN' },
 ];
@@ -125,6 +136,9 @@ const MARGEM_META: Record<
     shortLabel: 'Sem margem',
   },
 };
+
+const toOptions = (list: string[] | undefined): FilterOption[] =>
+  (list ?? []).map((v) => ({ value: v, label: v }));
 
 function calcPct(part: number, total: number): number {
   if (!total || total <= 0) return 0;
@@ -205,7 +219,7 @@ function RankingList({
                     {parentLabel && <span className="truncate">{parentLabel}</span>}
                     <span>{formatNumber(item.skus_ativos)} ativos</span>
                     {item.preco_medio !== null && (
-                      <span>• Preço méd. {formatCurrency(item.preco_medio)}</span>
+                      <span>• Méd. {formatCurrency(item.preco_medio)}</span>
                     )}
                   </div>
                 </div>
@@ -213,7 +227,7 @@ function RankingList({
 
               <div className="flex shrink-0 items-center gap-2.5">
                 <MarginBadge margem={item.margem_media} />
-                <div className="min-w-[64px] text-right">
+                <div className="min-w-[60px] text-right">
                   <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums dark:text-white">
                     {formatNumber(item.total_skus)}
                   </div>
@@ -329,71 +343,18 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
     setHierarchyTab('dpto');
   }
 
-  const activeFilterTags = useMemo(() => {
-    const tags: Array<{ key: string; label: string; clear: () => void }> = [];
-    if (filtros.dpto) {
-      tags.push({ key: 'dpto', label: `Depto: ${filtros.dpto}`, clear: () => handleDptoChange('') });
-    }
-    if (filtros.grupo) {
-      tags.push({ key: 'grupo', label: `Grupo: ${filtros.grupo}`, clear: () => handleGrupoChange('') });
-    }
-    if (filtros.subgrupo) {
-      tags.push({
-        key: 'subgrupo',
-        label: `Subgrupo: ${filtros.subgrupo}`,
-        clear: () => handleSubgrupoChange(''),
-      });
-    }
-    if (filtros.marca) {
-      tags.push({ key: 'marca', label: `Marca: ${filtros.marca}`, clear: () => handleMarcaChange('') });
-    }
-    if (filtros.fornec) {
-      tags.push({
-        key: 'fornec',
-        label: `Fornecedor: ${filtros.fornec}`,
-        clear: () => setFiltros((p) => ({ ...p, fornec: '' })),
-      });
-    }
-    if (filtros.statusClassif) {
-      tags.push({
-        key: 'statusClassif',
-        label: `Classif.: ${filtros.statusClassif}`,
-        clear: () => setFiltros((p) => ({ ...p, statusClassif: '' })),
-      });
-    }
-    if (filtros.unidade !== 'todas') {
-      tags.push({
-        key: 'unidade',
-        label: `Unidade: ${filtros.unidade === 'KG' ? 'KG (Pesável)' : 'UN (Unitário)'}`,
-        clear: () => setFiltros((p) => ({ ...p, unidade: 'todas' })),
-      });
-    }
-    if (filtros.situacao !== 'todos') {
-      const lbl =
-        SITUACAO_OPTIONS.find((s) => s.value === filtros.situacao)?.label ?? filtros.situacao;
-      tags.push({
-        key: 'situacao',
-        label: `Situação: ${lbl}`,
-        clear: () => setFiltros((p) => ({ ...p, situacao: 'todos' })),
-      });
-    }
-    if (filtros.eanFiltro !== 'todos') {
-      const lbl = EAN_OPTIONS.find((e) => e.value === filtros.eanFiltro)?.label ?? filtros.eanFiltro;
-      tags.push({
-        key: 'eanFiltro',
-        label: `EAN: ${lbl}`,
-        clear: () => setFiltros((p) => ({ ...p, eanFiltro: 'todos' })),
-      });
-    }
-    if (filtros.faixaMargem !== 'todas') {
-      tags.push({
-        key: 'faixaMargem',
-        label: `Margem: ${MARGEM_META[filtros.faixaMargem].shortLabel}`,
-        clear: () => setFiltros((p) => ({ ...p, faixaMargem: 'todas' })),
-      });
-    }
-    return tags;
-  }, [filtros]);
+  const hasAnyFilter = Boolean(
+    filtros.dpto ||
+      filtros.grupo ||
+      filtros.subgrupo ||
+      filtros.marca ||
+      filtros.fornec ||
+      filtros.statusClassif ||
+      filtros.unidade !== 'todas' ||
+      filtros.situacao !== 'todos' ||
+      filtros.eanFiltro !== 'todos' ||
+      filtros.faixaMargem !== 'todas'
+  );
 
   async function handleFileSelected(file: File | null) {
     if (!file) return;
@@ -460,7 +421,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           <button
             type="button"
             onClick={() => setShowImporter((v) => !v)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-white/[0.1] dark:bg-surface-900 dark:text-slate-200 dark:hover:bg-surface-800"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-white/[0.1] dark:bg-surface-900 dark:text-slate-200 dark:hover:bg-surface-800"
           >
             <Upload className="h-3.5 w-3.5" />
             Importar base
@@ -479,7 +440,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
                   apenasAtivos: filtros.situacao === 'ativos',
                 })
               }
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-white/[0.1] dark:bg-surface-900 dark:text-slate-200 dark:hover:bg-surface-800"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-white/[0.1] dark:bg-surface-900 dark:text-slate-200 dark:hover:bg-surface-800"
             >
               Abrir no Catálogo
               <ArrowUpRight className="h-3.5 w-3.5" />
@@ -490,7 +451,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
             type="button"
             onClick={() => void loadData(filtros, true)}
             disabled={loading}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-50 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-slate-900 px-3 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-50 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Atualizar
@@ -513,8 +474,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
                 Importação de Cadastro (.XLSX ou .ZIP)
               </h2>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Selecione a planilha padronizada para atualizar preços, margens e classificação de
-                unidades (UN / KG).
+                Selecione a planilha padronizada para atualizar preços, margens e unidades (UN / KG).
               </p>
             </div>
 
@@ -583,288 +543,125 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
         </div>
       )}
 
-      {/* Filters Panel */}
-      <section className="lakan-card p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-slate-400" />
-            <h2 className="font-display text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-              Filtros
-            </h2>
-            {activeFilterTags.length > 0 && (
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:bg-surface-800 dark:text-slate-200">
-                {activeFilterTags.length}
-              </span>
-            )}
-          </div>
+      {/* Faceted Filter Toolbar (zero native select misalignment, zero wasted space) */}
+      <section className="space-y-2.5">
+        <FilterBar>
+          <FilterPill
+            label="Departamento"
+            value={filtros.dpto}
+            options={toOptions(opcoes?.dptos)}
+            loading={loading && !opcoes}
+            onChange={handleDptoChange}
+          />
+          <FilterPill
+            label="Grupo"
+            value={filtros.grupo}
+            options={toOptions(opcoes?.grupos)}
+            loading={loading && !opcoes}
+            onChange={handleGrupoChange}
+          />
+          <FilterPill
+            label="Subgrupo"
+            value={filtros.subgrupo}
+            options={toOptions(opcoes?.subgrupos)}
+            loading={loading && !opcoes}
+            onChange={handleSubgrupoChange}
+          />
+          <FilterPill
+            label="Marca"
+            value={filtros.marca}
+            options={toOptions(opcoes?.marcas)}
+            allLabel="Todas"
+            loading={loading && !opcoes}
+            onChange={handleMarcaChange}
+          />
+          <FilterPill
+            label="Fornecedor"
+            value={filtros.fornec}
+            options={toOptions(opcoes?.fornecedores)}
+            loading={loading && !opcoes}
+            onChange={(fornec) => setFiltros((p) => ({ ...p, fornec }))}
+          />
+          <FilterPill
+            label="Classificação"
+            value={filtros.statusClassif}
+            options={toOptions(opcoes?.status_classifs)}
+            allLabel="Todas"
+            loading={loading && !opcoes}
+            onChange={(statusClassif) => setFiltros((p) => ({ ...p, statusClassif }))}
+          />
+        </FilterBar>
 
-          <button
-            type="button"
-            disabled={activeFilterTags.length === 0}
-            onClick={handleResetFilters}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/[0.08] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800"
-          >
-            <RotateCcw className="h-3 w-3" />
-            Limpar
-          </button>
-        </div>
-
-        {/* Row 1: Cascade Selects */}
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          <div className="min-w-0">
-            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Departamento
-            </label>
-            <select
-              value={filtros.dpto}
-              onChange={(e) => handleDptoChange(e.target.value)}
-              disabled={loading && !opcoes}
-              className="lakan-select"
-            >
-              <option value="">Todos ({opcoes?.dptos.length ?? 0})</option>
-              {(opcoes?.dptos ?? []).map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="min-w-0">
-            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Grupo
-            </label>
-            <select
-              value={filtros.grupo}
-              onChange={(e) => handleGrupoChange(e.target.value)}
-              disabled={(loading && !opcoes) || (opcoes?.grupos.length ?? 0) === 0}
-              className="lakan-select"
-            >
-              <option value="">Todos ({opcoes?.grupos.length ?? 0})</option>
-              {(opcoes?.grupos ?? []).map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="min-w-0">
-            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Subgrupo
-            </label>
-            <select
-              value={filtros.subgrupo}
-              onChange={(e) => handleSubgrupoChange(e.target.value)}
-              disabled={(loading && !opcoes) || (opcoes?.subgrupos.length ?? 0) === 0}
-              className="lakan-select"
-            >
-              <option value="">Todos ({opcoes?.subgrupos.length ?? 0})</option>
-              {(opcoes?.subgrupos ?? []).map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="min-w-0">
-            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Marca
-            </label>
-            <select
-              value={filtros.marca}
-              onChange={(e) => handleMarcaChange(e.target.value)}
-              disabled={(loading && !opcoes) || (opcoes?.marcas.length ?? 0) === 0}
-              className="lakan-select"
-            >
-              <option value="">Todas ({opcoes?.marcas.length ?? 0})</option>
-              {(opcoes?.marcas ?? []).map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="min-w-0">
-            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Fornecedor
-            </label>
-            <select
-              value={filtros.fornec}
-              onChange={(e) => setFiltros((p) => ({ ...p, fornec: e.target.value }))}
-              disabled={(loading && !opcoes) || (opcoes?.fornecedores.length ?? 0) === 0}
-              className="lakan-select"
-            >
-              <option value="">Todos ({opcoes?.fornecedores.length ?? 0})</option>
-              {(opcoes?.fornecedores ?? []).map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="min-w-0">
-            <label className="mb-1 block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Classificação
-            </label>
-            <select
-              value={filtros.statusClassif}
-              onChange={(e) => setFiltros((p) => ({ ...p, statusClassif: e.target.value }))}
-              disabled={(loading && !opcoes) || (opcoes?.status_classifs.length ?? 0) === 0}
-              className="lakan-select"
-            >
-              <option value="">Todas ({opcoes?.status_classifs.length ?? 0})</option>
-              {(opcoes?.status_classifs ?? []).map((sc) => (
-                <option key={sc} value={sc}>
-                  {sc}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Row 2: Operational Filters */}
-        <div className="mt-3.5 grid grid-cols-1 gap-3 border-t border-slate-200/70 pt-3.5 lg:grid-cols-12 dark:border-white/[0.06]">
-          <div className="min-w-0 lg:col-span-4">
-            <span className="mb-1.5 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Situação
-            </span>
-            <div className="flex flex-wrap gap-1">
-              {SITUACAO_OPTIONS.map((opt) => {
-                const active = filtros.situacao === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setFiltros((p) => ({ ...p, situacao: opt.value }))}
-                    className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-                      active
-                        ? 'border-slate-900 bg-slate-900 text-white dark:border-white/25 dark:bg-white/[0.12] dark:text-white'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.08] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="min-w-0 lg:col-span-3">
-            <span className="mb-1.5 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Unidade de Venda
-            </span>
-            <div className="flex flex-wrap gap-1">
-              {UNIDADE_OPTIONS.map((opt) => {
-                const active = filtros.unidade === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setFiltros((p) => ({ ...p, unidade: opt.value }))}
-                    className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-                      active
-                        ? 'border-slate-900 bg-slate-900 text-white dark:border-white/25 dark:bg-white/[0.12] dark:text-white'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.08] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="min-w-0 lg:col-span-2">
-            <span className="mb-1.5 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              EAN
-            </span>
-            <div className="flex flex-wrap gap-1">
-              {EAN_OPTIONS.map((opt) => {
-                const active = filtros.eanFiltro === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setFiltros((p) => ({ ...p, eanFiltro: opt.value }))}
-                    className={`rounded-md border px-2 py-1 text-xs font-medium transition ${
-                      active
-                        ? 'border-slate-900 bg-slate-900 text-white dark:border-white/25 dark:bg-white/[0.12] dark:text-white'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.08] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-800'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="min-w-0 lg:col-span-3">
-            <label className="mb-1.5 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Faixa de Margem
-            </label>
-            <select
-              value={filtros.faixaMargem}
-              onChange={(e) =>
-                setFiltros((p) => ({
-                  ...p,
-                  faixaMargem: e.target.value as FaixaMargemDashboard,
-                }))
-              }
-              className="lakan-select"
-            >
-              <option value="todas">Todas</option>
-              <option value="negativa">Negativa (&lt; 0%)</option>
-              <option value="baixa">Baixa (0% a 15%)</option>
-              <option value="saudavel">Saudável (15% a 30%)</option>
-              <option value="alta">Alta (&gt; 30%)</option>
-              <option value="sem_margem">Sem margem / Preço 0</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Active Filter Chips */}
-        {activeFilterTags.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-3 dark:border-white/[0.06]">
-            {activeFilterTags.map((tag) => (
-              <button
-                key={tag.key}
-                type="button"
-                onClick={tag.clear}
-                className="inline-flex max-w-full items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 transition hover:bg-slate-200 dark:border-white/[0.1] dark:bg-surface-800 dark:text-slate-200 dark:hover:bg-surface-850"
-              >
-                <span className="truncate">{tag.label}</span>
-                <X className="h-3 w-3 shrink-0 text-slate-400" />
-              </button>
-            ))}
-          </div>
-        )}
+        <FilterBar>
+          <FilterPill
+            label="Situação"
+            value={filtros.situacao === 'todos' ? '' : filtros.situacao}
+            options={SITUACAO_OPTIONS}
+            searchable={false}
+            onChange={(v) =>
+              setFiltros((p) => ({ ...p, situacao: (v || 'todos') as SituacaoDashboard }))
+            }
+          />
+          <FilterPill
+            label="Margem"
+            value={filtros.faixaMargem === 'todas' ? '' : filtros.faixaMargem}
+            options={MARGEM_OPTIONS}
+            allLabel="Todas"
+            searchable={false}
+            onChange={(v) =>
+              setFiltros((p) => ({ ...p, faixaMargem: (v || 'todas') as FaixaMargemDashboard }))
+            }
+          />
+          <span className="mx-0.5 hidden h-5 w-px bg-slate-200 sm:block dark:bg-white/[0.1]" />
+          <Segmented
+            value={filtros.unidade}
+            options={UNIDADE_OPTIONS}
+            onChange={(unidade) => setFiltros((p) => ({ ...p, unidade }))}
+          />
+          <Segmented
+            value={filtros.eanFiltro}
+            options={EAN_OPTIONS}
+            onChange={(eanFiltro) => setFiltros((p) => ({ ...p, eanFiltro }))}
+          />
+          <ClearFiltersButton visible={hasAnyFilter} onClick={handleResetFilters} />
+        </FilterBar>
       </section>
 
-      {/* Executive KPI Grid (3x2) */}
+      {/* Executive KPI Grid (3x2 with uniform heights) */}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {/* 1. Total SKUs + UN/KG split */}
-        <div className="lakan-card p-4 sm:p-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {activeFilterTags.length > 0 ? 'SKUs no recorte' : 'Total de SKUs'}
-            </span>
-            <Database className="h-4 w-4 shrink-0 text-slate-400" />
+        {/* 1. Total SKUs */}
+        <div className="lakan-card flex flex-col justify-between p-4 sm:p-5">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                {hasAnyFilter ? 'SKUs no recorte' : 'Total de SKUs'}
+              </span>
+              <Database className="h-4 w-4 shrink-0 text-slate-400" />
+            </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <p className="font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
+                {kpis ? formatNumber(kpis.total_skus) : '—'}
+              </p>
+              {hasAnyFilter && totalBase > 0 && (
+                <span className="font-mono text-xs font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                  {pctRecorte.toFixed(1).replace('.', ',')}%
+                </span>
+              )}
+            </div>
           </div>
-          <p className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
-            {kpis ? formatNumber(kpis.total_skus) : '—'}
-          </p>
-          <p className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
-            {kpis?.skus_unitarios !== undefined && kpis?.skus_pesaveis !== undefined
-              ? `${formatNumber(kpis.skus_unitarios)} UN • ${formatNumber(kpis.skus_pesaveis)} KG`
-              : activeFilterTags.length > 0 && totalBase > 0
-                ? `${pctRecorte.toFixed(1).replace('.', ',')}% de ${formatNumber(totalBase)}`
+          <div className="mt-3">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
+              <div
+                className="h-full rounded-full bg-slate-400 dark:bg-slate-500"
+                style={{ width: `${hasAnyFilter ? pctRecorte : 100}%` }}
+              />
+            </div>
+            <p className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
+              {kpis?.skus_unitarios !== undefined && kpis?.skus_pesaveis !== undefined
+                ? `${formatNumber(kpis.skus_unitarios)} UN • ${formatNumber(kpis.skus_pesaveis)} KG`
                 : '—'}
-          </p>
+            </p>
+          </div>
         </div>
 
         {/* 2. SKUs Ativos */}
@@ -876,32 +673,36 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               situacao: p.situacao === 'ativos' ? 'todos' : 'ativos',
             }))
           }
-          className={`min-w-0 rounded-xl border p-4 text-left transition sm:p-5 ${
+          className={`flex min-w-0 flex-col justify-between rounded-xl border p-4 text-left transition sm:p-5 ${
             filtros.situacao === 'ativos'
               ? 'border-slate-900 bg-white shadow-card-light dark:border-white/30 dark:bg-surface-850 dark:shadow-card-dark'
               : 'border-slate-200/90 bg-white shadow-card-light hover:border-slate-300 dark:border-white/[0.08] dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-white/[0.16]'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              SKUs ativos
-            </span>
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                SKUs ativos
+              </span>
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+            </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <p className="font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
+                {kpis ? formatNumber(kpis.skus_ativos) : '—'}
+              </p>
+              <span className="font-mono text-xs font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
+                {pctAtivos.toFixed(1).replace('.', ',')}%
+              </span>
+            </div>
           </div>
-          <div className="mt-2 flex items-baseline justify-between gap-2">
-            <p className="font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
-              {kpis ? formatNumber(kpis.skus_ativos) : '—'}
+          <div className="mt-3">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
+              <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${pctAtivos}%` }} />
+            </div>
+            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              Com compra e preço ativo
             </p>
-            <span className="font-mono text-xs font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
-              {pctAtivos.toFixed(1).replace('.', ',')}%
-            </span>
           </div>
-          <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
-            <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${pctAtivos}%` }} />
-          </div>
-          <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            Com compra e preço ativo
-          </p>
         </button>
 
         {/* 3. Cobertura EAN */}
@@ -913,48 +714,62 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               eanFiltro: p.eanFiltro === 'com_ean' ? 'todos' : 'com_ean',
             }))
           }
-          className={`min-w-0 rounded-xl border p-4 text-left transition sm:p-5 ${
+          className={`flex min-w-0 flex-col justify-between rounded-xl border p-4 text-left transition sm:p-5 ${
             filtros.eanFiltro === 'com_ean'
               ? 'border-slate-900 bg-white shadow-card-light dark:border-white/30 dark:bg-surface-850 dark:shadow-card-dark'
               : 'border-slate-200/90 bg-white shadow-card-light hover:border-slate-300 dark:border-white/[0.08] dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-white/[0.16]'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Cobertura EAN
-            </span>
-            <Barcode className="h-4 w-4 shrink-0 text-slate-400" />
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Cobertura EAN
+              </span>
+              <Barcode className="h-4 w-4 shrink-0 text-slate-400" />
+            </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <p className="font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
+                {kpis ? formatNumber(kpis.skus_com_ean) : '—'}
+              </p>
+              <span className="font-mono text-xs font-semibold text-slate-600 tabular-nums dark:text-slate-300">
+                {pctEan.toFixed(1).replace('.', ',')}%
+              </span>
+            </div>
           </div>
-          <div className="mt-2 flex items-baseline justify-between gap-2">
-            <p className="font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
-              {kpis ? formatNumber(kpis.skus_com_ean) : '—'}
+          <div className="mt-3">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
+              <div className="h-full rounded-full bg-sky-500 transition-all" style={{ width: `${pctEan}%` }} />
+            </div>
+            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              Com código de barras cadastrado
             </p>
-            <span className="font-mono text-xs font-semibold text-slate-600 tabular-nums dark:text-slate-300">
-              {pctEan.toFixed(1).replace('.', ',')}%
-            </span>
           </div>
-          <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
-            <div className="h-full rounded-full bg-sky-500 transition-all" style={{ width: `${pctEan}%` }} />
-          </div>
-          <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            Com código de barras cadastrado
-          </p>
         </button>
 
-        {/* 4. Margem Média & Preços */}
-        <div className="lakan-card p-4 sm:p-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Margem média
-            </span>
-            <Percent className="h-4 w-4 shrink-0 text-slate-400" />
+        {/* 4. Margem Média */}
+        <div className="lakan-card flex flex-col justify-between p-4 sm:p-5">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Margem média
+              </span>
+              <Percent className="h-4 w-4 shrink-0 text-slate-400" />
+            </div>
+            <p className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
+              {kpis ? formatPercent(kpis.margem_media) : '—'}
+            </p>
           </div>
-          <p className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-[28px] dark:text-white">
-            {kpis ? formatPercent(kpis.margem_media) : '—'}
-          </p>
-          <p className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
-            Venda {formatCurrency(kpis?.preco_medio)} • Custo {formatCurrency(kpis?.custo_medio)}
-          </p>
+          <div className="mt-3">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
+              <div
+                className="h-full rounded-full bg-emerald-500"
+                style={{ width: `${Math.max(0, Math.min(100, kpis?.margem_media ?? 0))}%` }}
+              />
+            </div>
+            <p className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
+              Venda {formatCurrency(kpis?.preco_medio)} • Custo {formatCurrency(kpis?.custo_medio)}
+            </p>
+          </div>
         </div>
 
         {/* 5. Sem Compra */}
@@ -966,29 +781,36 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               situacao: p.situacao === 'sem_compra' ? 'todos' : 'sem_compra',
             }))
           }
-          className={`min-w-0 rounded-xl border p-4 text-left transition sm:p-5 ${
+          className={`flex min-w-0 flex-col justify-between rounded-xl border p-4 text-left transition sm:p-5 ${
             filtros.situacao === 'sem_compra'
               ? 'border-slate-900 bg-white shadow-card-light dark:border-white/30 dark:bg-surface-850 dark:shadow-card-dark'
               : 'border-slate-200/90 bg-white shadow-card-light hover:border-slate-300 dark:border-white/[0.08] dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-white/[0.16]'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Sem compra
-            </span>
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Sem compra
+              </span>
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+            </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <p className="font-display text-2xl font-bold tracking-tight text-amber-600 tabular-nums sm:text-[28px] dark:text-amber-400">
+                {kpis ? formatNumber(kpis.skus_sem_compra) : '—'}
+              </p>
+              <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                {pctSemCompra.toFixed(1).replace('.', ',')}%
+              </span>
+            </div>
           </div>
-          <div className="mt-2 flex items-baseline justify-between gap-2">
-            <p className="font-display text-2xl font-bold tracking-tight text-amber-600 tabular-nums sm:text-[28px] dark:text-amber-400">
-              {kpis ? formatNumber(kpis.skus_sem_compra) : '—'}
+          <div className="mt-3">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
+              <div className="h-full rounded-full bg-amber-500 transition-all" style={{ width: `${pctSemCompra}%` }} />
+            </div>
+            <p className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
+              {kpis ? `${formatNumber(kpis.skus_compra_antiga_90d)} sem compra há > 90 dias` : '—'}
             </p>
-            <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums dark:text-slate-400">
-              {pctSemCompra.toFixed(1).replace('.', ',')}%
-            </span>
           </div>
-          <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            {kpis ? `${formatNumber(kpis.skus_compra_antiga_90d)} sem compra há mais de 90 dias` : '—'}
-          </p>
         </button>
 
         {/* 6. Margem < 15% */}
@@ -1000,29 +822,36 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
               faixaMargem: p.faixaMargem === 'baixa' ? 'todas' : 'baixa',
             }))
           }
-          className={`min-w-0 rounded-xl border p-4 text-left transition sm:p-5 ${
+          className={`flex min-w-0 flex-col justify-between rounded-xl border p-4 text-left transition sm:p-5 ${
             filtros.faixaMargem === 'baixa' || filtros.faixaMargem === 'negativa'
               ? 'border-slate-900 bg-white shadow-card-light dark:border-white/30 dark:bg-surface-850 dark:shadow-card-dark'
               : 'border-slate-200/90 bg-white shadow-card-light hover:border-slate-300 dark:border-white/[0.08] dark:bg-surface-900 dark:shadow-card-dark dark:hover:border-white/[0.16]'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Margem abaixo de 15%
-            </span>
-            <TrendingDown className="h-4 w-4 shrink-0 text-rose-500" />
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Margem abaixo de 15%
+              </span>
+              <TrendingDown className="h-4 w-4 shrink-0 text-rose-500" />
+            </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <p className="font-display text-2xl font-bold tracking-tight text-rose-600 tabular-nums sm:text-[28px] dark:text-rose-400">
+                {kpis ? formatNumber(kpis.skus_margem_critica) : '—'}
+              </p>
+              <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                {pctMargemCritica.toFixed(1).replace('.', ',')}%
+              </span>
+            </div>
           </div>
-          <div className="mt-2 flex items-baseline justify-between gap-2">
-            <p className="font-display text-2xl font-bold tracking-tight text-rose-600 tabular-nums sm:text-[28px] dark:text-rose-400">
-              {kpis ? formatNumber(kpis.skus_margem_critica) : '—'}
+          <div className="mt-3">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
+              <div className="h-full rounded-full bg-rose-500 transition-all" style={{ width: `${pctMargemCritica}%` }} />
+            </div>
+            <p className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
+              Itens para revisão de preço ou custo
             </p>
-            <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums dark:text-slate-400">
-              {pctMargemCritica.toFixed(1).replace('.', ',')}%
-            </span>
           </div>
-          <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            Itens para revisão de preço ou custo
-          </p>
         </button>
       </section>
 
@@ -1067,10 +896,10 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           </span>
         </div>
 
-        <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
+        <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
           {(dashboard?.distribuicao_margem ?? []).map((bucket) => {
+            if (bucket.quantidade <= 0) return null;
             const pct = calcPct(bucket.quantidade, totalRecorte);
-            if (pct <= 0) return null;
             const meta = MARGEM_META[bucket.faixa];
             return (
               <button
@@ -1083,7 +912,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
                     faixaMargem: p.faixaMargem === bucket.faixa ? 'todas' : bucket.faixa,
                   }))
                 }
-                className={`h-full transition-opacity hover:opacity-85 ${meta.bar}`}
+                className={`h-full min-w-[12px] transition-opacity hover:opacity-85 ${meta.bar}`}
                 style={{ width: `${pct}%` }}
               />
             );
@@ -1133,35 +962,21 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
 
       {/* Breakdown Rankings */}
       <section className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        {/* Left: Hierarchy */}
         <div className="lakan-card p-4 sm:p-5">
           <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
               Hierarquia Comercial
             </h2>
 
-            <div className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-white/[0.08] dark:bg-surface-950">
-              {(
-                [
-                  { id: 'dpto', label: 'Deptos' },
-                  { id: 'grupo', label: 'Grupos' },
-                  { id: 'subgrupo', label: 'Subgrupos' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setHierarchyTab(tab.id)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    hierarchyTab === tab.id
-                      ? 'bg-white text-slate-900 shadow-sm dark:bg-surface-800 dark:text-white'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              value={hierarchyTab}
+              options={[
+                { value: 'dpto', label: 'Deptos' },
+                { value: 'grupo', label: 'Grupos' },
+                { value: 'subgrupo', label: 'Subgrupos' },
+              ]}
+              onChange={setHierarchyTab}
+            />
           </div>
 
           {hierarchyTab === 'dpto' && (
@@ -1200,34 +1015,20 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
           )}
         </div>
 
-        {/* Right: Brands & Suppliers */}
         <div className="lakan-card p-4 sm:p-5">
           <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
               Marcas e Fornecedores
             </h2>
 
-            <div className="inline-flex shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-white/[0.08] dark:bg-surface-950">
-              {(
-                [
-                  { id: 'marca', label: 'Marcas' },
-                  { id: 'fornec', label: 'Fornecedores' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setBrandTab(tab.id)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    brandTab === tab.id
-                      ? 'bg-white text-slate-900 shadow-sm dark:bg-surface-800 dark:text-white'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              value={brandTab}
+              options={[
+                { value: 'marca', label: 'Marcas' },
+                { value: 'fornec', label: 'Fornecedores' },
+              ]}
+              onChange={setBrandTab}
+            />
           </div>
 
           {brandTab === 'marca' && (
@@ -1254,7 +1055,7 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
         </div>
       </section>
 
-      {/* Lowest Margin SKUs */}
+      {/* Lowest Margin SKUs (fixed table widths — zero horizontal clipping at 1280px) */}
       <section className="lakan-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3 sm:px-5 dark:border-white/[0.07]">
           <h2 className="font-display text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
@@ -1264,17 +1065,17 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
         </div>
 
         <div className="overflow-x-auto rounded-b-xl">
-          <table className="w-full border-collapse text-left text-xs">
+          <table className="w-full table-fixed border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:border-white/[0.07] dark:bg-surface-950/60 dark:text-slate-400">
-                <th className="whitespace-nowrap px-4 py-2.5">Código</th>
-                <th className="px-4 py-2.5">Produto</th>
-                <th className="px-4 py-2.5">Departamento / Grupo</th>
-                <th className="whitespace-nowrap px-4 py-2.5 text-right">Custo</th>
-                <th className="whitespace-nowrap px-4 py-2.5 text-right">Venda</th>
-                <th className="whitespace-nowrap px-4 py-2.5 text-right">Margem</th>
-                <th className="whitespace-nowrap px-4 py-2.5">Últ. Compra</th>
-                {onOpenInCatalog && <th className="whitespace-nowrap px-4 py-2.5 text-right" />}
+                <th className="w-[78px] px-3 py-2.5">Código</th>
+                <th className="px-3 py-2.5">Produto</th>
+                <th className="hidden w-[150px] px-3 py-2.5 md:table-cell">Depto / Grupo</th>
+                <th className="hidden w-[98px] px-3 py-2.5 text-right sm:table-cell">Custo</th>
+                <th className="w-[90px] px-3 py-2.5 text-right">Venda</th>
+                <th className="w-[82px] px-3 py-2.5 text-right">Margem</th>
+                <th className="hidden w-[108px] whitespace-nowrap px-3 py-2.5 xl:table-cell">Últ. Compra</th>
+                {onOpenInCatalog && <th className="w-[62px] px-3 py-2.5 text-right" />}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
@@ -1293,33 +1094,35 @@ export function StatusPage({ demoMode, onImportSuccess, onOpenInCatalog }: Statu
                     key={item.codigo}
                     className="transition hover:bg-slate-50/80 dark:hover:bg-white/[0.02]"
                   >
-                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-300">
+                    <td className="truncate px-3 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-300">
                       {item.codigo}
                     </td>
-                    <td className="px-4 py-2.5">
-                      <div className="max-w-xs truncate font-medium text-slate-900 dark:text-slate-100">
+                    <td className="px-3 py-2.5">
+                      <div className="truncate font-medium text-slate-900 dark:text-slate-100">
                         {item.descricao}
                       </div>
-                      <div className="text-[11px] text-slate-400">{item.marca || 'Sem Marca'}</div>
+                      <div className="truncate text-[11px] text-slate-400">
+                        {item.marca || 'Sem Marca'}
+                      </div>
                     </td>
-                    <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
+                    <td className="hidden px-3 py-2.5 text-xs text-slate-500 md:table-cell dark:text-slate-400">
                       <div className="truncate">{item.dpto || '—'}</div>
                       <div className="truncate text-[11px] opacity-75">{item.grupo || '—'}</div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    <td className="hidden whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums text-slate-500 sm:table-cell dark:text-slate-400">
                       {formatCurrency(item.custo_empresa)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
                       {formatCurrency(item.pr_venda)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right">
                       <MarginBadge margem={item.margem} />
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-500 dark:text-slate-400">
+                    <td className="hidden whitespace-nowrap px-3 py-2.5 font-mono text-xs text-slate-500 xl:table-cell dark:text-slate-400">
                       {formatDateBR(item.ult_comp)}
                     </td>
                     {onOpenInCatalog && (
-                      <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right">
                         <button
                           type="button"
                           onClick={() => onOpenInCatalog({}, String(item.codigo))}

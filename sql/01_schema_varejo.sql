@@ -403,6 +403,126 @@ END;
 $$;
 
 -- ============================================================================
+-- RPC: buscar_produtos_paginado
+-- Paginação real e ordenação server-side sobre todo o catálogo (28k+ SKUs)
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.buscar_produtos_paginado(
+  termo           TEXT DEFAULT NULL,
+  p_dpto          TEXT DEFAULT NULL,
+  p_grupo         TEXT DEFAULT NULL,
+  p_marca         TEXT DEFAULT NULL,
+  p_subgrupo      TEXT DEFAULT NULL,
+  p_apenas_ativos BOOLEAN DEFAULT FALSE,
+  p_unidade       TEXT DEFAULT NULL,
+  p_sort_field    TEXT DEFAULT 'ult_comp',
+  p_sort_dir      TEXT DEFAULT 'desc',
+  p_limite        INT DEFAULT 100,
+  p_offset        INT DEFAULT 0
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = public, extensions
+AS $fn$
+DECLARE
+  v_termo_raw   TEXT := NULLIF(btrim(coalesce(termo, '')), '');
+  v_termo_norm  TEXT;
+  v_codigo      BIGINT := NULL;
+  v_tokens      TEXT[];
+  v_limite      INT := LEAST(GREATEST(coalesce(p_limite, 100), 1), 500);
+  v_offset      INT := GREATEST(coalesce(p_offset, 0), 0);
+  v_unidade     TEXT := NULLIF(upper(btrim(coalesce(p_unidade, ''))), '');
+  v_sort_field  TEXT := coalesce(nullif(lower(btrim(p_sort_field)), ''), 'ult_comp');
+  v_sort_dir    TEXT := CASE WHEN lower(coalesce(p_sort_dir, 'desc')) = 'asc' THEN 'asc' ELSE 'desc' END;
+  v_total       BIGINT := 0;
+  v_items       JSONB := '[]'::jsonb;
+BEGIN
+  IF v_termo_raw IS NOT NULL THEN
+    v_termo_norm := lower(public.f_unaccent(v_termo_raw));
+    v_tokens := array_remove(regexp_split_to_array(v_termo_norm, '\s+'), '');
+    IF v_termo_raw ~ '^[0-9]{1,18}$' THEN
+      v_codigo := v_termo_raw::BIGINT;
+    END IF;
+  END IF;
+
+  WITH filtrados AS (
+    SELECT
+      p.codigo, p.ean, p.descricao, p.descr_pdv, p.marca,
+      p.dpto, p.grupo, p.subgrupo, p.unidade, p.peso_liq,
+      p.pr_venda, p.custo_empresa, p.margem, p.pr_sug, p.pr_min,
+      p.ult_comp, p.fornec, p.status_classif, p.atualizado_em,
+      CASE
+        WHEN v_termo_raw IS NOT NULL AND ((v_codigo IS NOT NULL AND p.codigo = v_codigo) OR p.ean = v_termo_raw)
+        THEN 0 ELSE 1
+      END AS prioridade
+    FROM public.cad_produtos p
+    WHERE (p_dpto IS NULL OR p.dpto = p_dpto)
+      AND (p_grupo IS NULL OR p.grupo = p_grupo)
+      AND (p_subgrupo IS NULL OR p.subgrupo = p_subgrupo)
+      AND (p_marca IS NULL OR p.marca = p_marca)
+      AND (v_unidade IS NULL OR upper(coalesce(p.unidade, 'UN')) = v_unidade)
+      AND (
+        NOT p_apenas_ativos
+        OR (p.ult_comp IS NOT NULL AND coalesce(p.pr_venda, 0) > 0 AND coalesce(lower(p.status_classif), '') NOT LIKE '%inativ%')
+      )
+      AND (
+        v_termo_raw IS NULL
+        OR (v_codigo IS NOT NULL AND p.codigo = v_codigo)
+        OR p.ean = v_termo_raw
+        OR (
+          array_length(v_tokens, 1) >= 1
+          AND p.busca_norm LIKE '%' || v_tokens[1] || '%'
+          AND NOT EXISTS (SELECT 1 FROM unnest(v_tokens) AS tok WHERE p.busca_norm NOT LIKE '%' || tok || '%')
+        )
+      )
+  ),
+  contagem AS (
+    SELECT count(*) AS total FROM filtrados
+  ),
+  pagina AS (
+    SELECT
+      f.codigo, f.ean, f.descricao, f.descr_pdv, f.marca,
+      f.dpto, f.grupo, f.subgrupo, f.unidade, f.peso_liq,
+      f.pr_venda, f.custo_empresa, f.margem, f.pr_sug, f.pr_min,
+      f.ult_comp, f.fornec, f.status_classif, f.atualizado_em
+    FROM filtrados f
+    ORDER BY
+      f.prioridade ASC,
+      CASE WHEN v_sort_field = 'codigo'        AND v_sort_dir = 'asc'  THEN f.codigo END ASC NULLS LAST,
+      CASE WHEN v_sort_field = 'codigo'        AND v_sort_dir = 'desc' THEN f.codigo END DESC NULLS LAST,
+      CASE WHEN v_sort_field = 'descricao'     AND v_sort_dir = 'asc'  THEN f.descricao END ASC NULLS LAST,
+      CASE WHEN v_sort_field = 'descricao'     AND v_sort_dir = 'desc' THEN f.descricao END DESC NULLS LAST,
+      CASE WHEN v_sort_field = 'marca'         AND v_sort_dir = 'asc'  THEN f.marca END ASC NULLS LAST,
+      CASE WHEN v_sort_field = 'marca'         AND v_sort_dir = 'desc' THEN f.marca END DESC NULLS LAST,
+      CASE WHEN v_sort_field = 'pr_venda'      AND v_sort_dir = 'asc'  THEN f.pr_venda END ASC NULLS LAST,
+      CASE WHEN v_sort_field = 'pr_venda'      AND v_sort_dir = 'desc' THEN f.pr_venda END DESC NULLS LAST,
+      CASE WHEN v_sort_field = 'custo_empresa' AND v_sort_dir = 'asc'  THEN f.custo_empresa END ASC NULLS LAST,
+      CASE WHEN v_sort_field = 'custo_empresa' AND v_sort_dir = 'desc' THEN f.custo_empresa END DESC NULLS LAST,
+      CASE WHEN v_sort_field = 'margem'        AND v_sort_dir = 'asc'  THEN f.margem END ASC NULLS LAST,
+      CASE WHEN v_sort_field = 'margem'        AND v_sort_dir = 'desc' THEN f.margem END DESC NULLS LAST,
+      CASE WHEN v_sort_field = 'pr_min'        AND v_sort_dir = 'asc'  THEN f.pr_min END ASC NULLS LAST,
+      CASE WHEN v_sort_field = 'pr_min'        AND v_sort_dir = 'desc' THEN f.pr_min END DESC NULLS LAST,
+      CASE WHEN v_sort_field = 'ult_comp'      AND v_sort_dir = 'asc'  THEN f.ult_comp END ASC NULLS LAST,
+      CASE WHEN v_sort_field = 'ult_comp'      AND v_sort_dir = 'desc' THEN f.ult_comp END DESC NULLS LAST,
+      f.descricao ASC,
+      f.codigo ASC
+    LIMIT v_limite
+    OFFSET v_offset
+  )
+  SELECT
+    (SELECT total FROM contagem),
+    coalesce((SELECT jsonb_agg(row_to_json(pagina)) FROM pagina), '[]'::jsonb)
+  INTO v_total, v_items;
+
+  RETURN jsonb_build_object(
+    'total', v_total,
+    'items', v_items
+  );
+END;
+$fn$;
+
+-- ============================================================================
 -- RPC: listar_filtros_cascata
 -- Retorna listas distintas ordenadas de Depto > Grupo > Subgrupo > Marca
 -- ============================================================================
@@ -806,6 +926,7 @@ REVOKE ALL ON public.op_lista_itens  FROM anon, public;
 REVOKE ALL ON public.op_cargas_log   FROM anon, public;
 
 REVOKE ALL ON FUNCTION public.buscar_produtos(TEXT, TEXT, TEXT, TEXT, INT, TEXT, BOOLEAN, TEXT) FROM anon, public;
+REVOKE ALL ON FUNCTION public.buscar_produtos_paginado(TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, TEXT, TEXT, TEXT, INT, INT) FROM anon, public;
 REVOKE ALL ON FUNCTION public.listar_filtros_cascata(TEXT, TEXT, TEXT) FROM anon, public;
 REVOKE ALL ON FUNCTION public.resumo_catalogo() FROM anon, public;
 REVOKE ALL ON FUNCTION public.dashboard_catalogo(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) FROM anon, public;
@@ -817,6 +938,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.op_lista_itens TO authenticated;
 GRANT SELECT, INSERT ON public.op_cargas_log TO authenticated;
 
 GRANT EXECUTE ON FUNCTION public.buscar_produtos(TEXT, TEXT, TEXT, TEXT, INT, TEXT, BOOLEAN, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.buscar_produtos_paginado(TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, TEXT, TEXT, TEXT, INT, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.listar_filtros_cascata(TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.resumo_catalogo() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.dashboard_catalogo(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
@@ -834,7 +956,7 @@ CREATE POLICY "cad_produtos_insert_authenticated"
   ON public.cad_produtos
   FOR INSERT
   TO authenticated
-  WITH CHECK (auth.uid() IS NOT NULL);
+  WITH CHECK ((SELECT auth.uid()) IS NOT NULL);
 
 DROP POLICY IF EXISTS "cad_produtos_update_authenticated" ON public.cad_produtos;
 CREATE POLICY "cad_produtos_update_authenticated"
@@ -842,7 +964,7 @@ CREATE POLICY "cad_produtos_update_authenticated"
   FOR UPDATE
   TO authenticated
   USING (true)
-  WITH CHECK (auth.uid() IS NOT NULL);
+  WITH CHECK ((SELECT auth.uid()) IS NOT NULL);
 
 -- Políticas RLS: op_listas (leitura e escrita para authenticated)
 DROP POLICY IF EXISTS "op_listas_select_authenticated" ON public.op_listas;
@@ -857,7 +979,7 @@ CREATE POLICY "op_listas_insert_authenticated"
   ON public.op_listas
   FOR INSERT
   TO authenticated
-  WITH CHECK (auth.uid() IS NOT NULL);
+  WITH CHECK ((SELECT auth.uid()) IS NOT NULL);
 
 DROP POLICY IF EXISTS "op_listas_update_authenticated" ON public.op_listas;
 CREATE POLICY "op_listas_update_authenticated"
@@ -865,7 +987,7 @@ CREATE POLICY "op_listas_update_authenticated"
   FOR UPDATE
   TO authenticated
   USING (true)
-  WITH CHECK (auth.uid() IS NOT NULL);
+  WITH CHECK ((SELECT auth.uid()) IS NOT NULL);
 
 DROP POLICY IF EXISTS "op_listas_delete_authenticated" ON public.op_listas;
 CREATE POLICY "op_listas_delete_authenticated"
@@ -887,7 +1009,7 @@ CREATE POLICY "op_lista_itens_insert_authenticated"
   ON public.op_lista_itens
   FOR INSERT
   TO authenticated
-  WITH CHECK (auth.uid() IS NOT NULL);
+  WITH CHECK ((SELECT auth.uid()) IS NOT NULL);
 
 DROP POLICY IF EXISTS "op_lista_itens_update_authenticated" ON public.op_lista_itens;
 CREATE POLICY "op_lista_itens_update_authenticated"
@@ -895,7 +1017,7 @@ CREATE POLICY "op_lista_itens_update_authenticated"
   FOR UPDATE
   TO authenticated
   USING (true)
-  WITH CHECK (auth.uid() IS NOT NULL);
+  WITH CHECK ((SELECT auth.uid()) IS NOT NULL);
 
 DROP POLICY IF EXISTS "op_lista_itens_delete_authenticated" ON public.op_lista_itens;
 CREATE POLICY "op_lista_itens_delete_authenticated"
@@ -917,4 +1039,4 @@ CREATE POLICY "op_cargas_log_insert_authenticated"
   ON public.op_cargas_log
   FOR INSERT
   TO authenticated
-  WITH CHECK (auth.uid() IS NOT NULL);
+  WITH CHECK ((SELECT auth.uid()) IS NOT NULL);

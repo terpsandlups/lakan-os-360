@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Loader2,
   Moon,
   PackageX,
@@ -19,6 +23,7 @@ import {
   atualizarItemLista,
   atualizarOpLista,
   buscarProdutos,
+  buscarProdutosPaginado,
   carregarItensLista,
   criarOpLista,
   excluirOpLista,
@@ -49,7 +54,7 @@ import { ListDrawer } from './components/ListDrawer';
 import { ListsPage } from './components/ListsPage';
 import { StatusPage } from './components/StatusPage';
 import { playScanBeep, type QuickAddFeedback } from './components/QuickAddBar';
-import { isPesavel } from './lib/formatters';
+import { formatNumber, isPesavel } from './lib/formatters';
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
@@ -110,6 +115,9 @@ export default function App() {
   const [loadingFiltros, setLoadingFiltros] = useState(false);
 
   const [produtos, setProdutos] = useState<Produto[]>([]);
+  const [totalProdutos, setTotalProdutos] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(100);
   const [loadingProdutos, setLoadingProdutos] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [sortField, setSortField] = useState<SortField>('ult_comp');
@@ -206,17 +214,31 @@ export default function App() {
     };
   }, [isAuthenticated, demoMode, filtros.dpto, filtros.grupo, filtros.subgrupo]);
 
-  // 4. Query products on term/filter change
+  // Reset to page 1 when search, filters, sorting, or pageSize change
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedTerm, filtros, sortField, sortDir, pageSize]);
+
+  // 4. Query products with real server-side pagination & sorting across all 28k+ SKUs
   useEffect(() => {
     if (!isAuthenticated) return;
     let active = true;
     setLoadingProdutos(true);
     setSearchError(null);
 
-    buscarProdutos(debouncedTerm, filtros, 120, demoMode)
+    buscarProdutosPaginado({
+      termo: debouncedTerm,
+      filtros,
+      sortField,
+      sortDir,
+      limite: pageSize,
+      offset: (page - 1) * pageSize,
+      demoMode,
+    })
       .then((res) => {
         if (!active) return;
         setProdutos(res.produtos);
+        setTotalProdutos(res.total);
       })
       .catch((err) => {
         if (!active) return;
@@ -229,7 +251,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, demoMode, debouncedTerm, filtros]);
+  }, [isAuthenticated, demoMode, debouncedTerm, filtros, sortField, sortDir, page, pageSize]);
 
   // 5. Load saved operational lists
   const reloadListas = useCallback(async () => {
@@ -280,26 +302,12 @@ export default function App() {
     [activeItens]
   );
 
-  // Client-side sorting for dense desktop table
-  const sortedProdutos = useMemo(() => {
-    const arr = [...produtos];
-    arr.sort((a, b) => {
-      const valA = a[sortField];
-      const valB = b[sortField];
+  const totalPages = Math.max(1, Math.ceil(totalProdutos / pageSize));
+  const rangeStart = totalProdutos === 0 ? 0 : (page - 1) * pageSize + 1;
+  const rangeEnd = Math.min(page * pageSize, totalProdutos);
 
-      if (valA === null || valA === undefined) return 1;
-      if (valB === null || valB === undefined) return -1;
-
-      let cmp = 0;
-      if (typeof valA === 'number' && typeof valB === 'number') {
-        cmp = valA - valB;
-      } else {
-        cmp = String(valA).localeCompare(String(valB), 'pt-BR');
-      }
-      return sortDir === 'asc' ? cmp : -cmp;
-    });
-    return arr;
-  }, [produtos, sortField, sortDir]);
+  // Server already sorts across the full 28k+ dataset
+  const sortedProdutos = produtos;
 
   function handleSort(field: SortField) {
     if (sortField === field) {
@@ -699,8 +707,8 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col pb-20 md:pb-0">
         {/* Sticky Top Header with Ctrl+K Global Search + Barcode Scanner */}
-        <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 px-4 py-3 backdrop-blur-md sm:px-6 dark:border-slate-800/90 dark:bg-surface-900/95">
-          <div className="mx-auto flex w-full min-w-0 max-w-[1520px] items-center gap-3">
+        <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 px-4 py-2.5 backdrop-blur-md sm:px-6 dark:border-white/[0.08] dark:bg-surface-900/95">
+          <div className="mx-auto flex w-full min-w-0 max-w-[1520px] items-center gap-2.5">
             {/* Search Input */}
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -716,20 +724,20 @@ export default function App() {
                   if (activeTab !== 'catalogo') setActiveTab('catalogo');
                 }}
                 placeholder="Buscar por código, EAN, descrição ou marca..."
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-24 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-800 dark:bg-surface-950 dark:text-white dark:focus:border-emerald-500"
+                className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/80 pl-9 pr-20 text-xs text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-400/15 sm:text-sm dark:border-white/[0.1] dark:bg-surface-950 dark:text-white dark:focus:border-slate-500 dark:focus:ring-white/10"
               />
               <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
                 {searchTerm && (
                   <button
                     type="button"
                     onClick={() => setSearchTerm('')}
-                    className="rounded-md p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-surface-800 dark:hover:text-white"
+                    className="rounded p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-surface-800 dark:hover:text-white"
                     title="Limpar busca"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 )}
-                <kbd className="hidden rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400 sm:inline-block dark:border-slate-700 dark:bg-surface-850">
+                <kbd className="hidden rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400 sm:inline-block dark:border-white/[0.1] dark:bg-surface-850">
                   Ctrl K
                 </kbd>
               </div>
@@ -743,7 +751,7 @@ export default function App() {
                 setScannerSessionCount(0);
                 setScannerOpen(true);
               }}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-500"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-500"
               title="Ler código de barras pela câmera"
             >
               <ScanLine className="h-4 w-4" />
@@ -754,13 +762,13 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="hidden h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:border-emerald-500/50 hover:text-emerald-700 md:inline-flex dark:border-slate-800 dark:bg-surface-950 dark:text-slate-200 dark:hover:text-emerald-400"
+              className="hidden h-9 shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 md:inline-flex dark:border-white/[0.1] dark:bg-surface-950 dark:text-slate-200 dark:hover:bg-surface-850"
             >
-              <ShoppingBasket className="h-4 w-4 text-emerald-500" />
-              <span className="max-w-[160px] truncate">
-                {activeLista ? activeLista.titulo : 'Lista Ativa'}
+              <ShoppingBasket className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+              <span className="max-w-[150px] truncate">
+                {activeLista ? activeLista.titulo : 'Lista ativa'}
               </span>
-              <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-emerald-500/15 px-1.5 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+              <span className="flex h-5 min-w-[20px] items-center justify-center rounded-md bg-slate-100 px-1.5 font-mono text-[11px] font-semibold text-slate-700 dark:bg-white/[0.1] dark:text-slate-200">
                 {activeItens.length}
               </span>
             </button>
@@ -769,7 +777,7 @@ export default function App() {
             <button
               type="button"
               onClick={toggleTheme}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 md:hidden dark:border-slate-800 dark:bg-surface-950 dark:text-slate-300"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 md:hidden dark:border-white/[0.1] dark:bg-surface-950 dark:text-slate-300"
               title="Alternar tema"
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -796,18 +804,31 @@ export default function App() {
                 onChange={setFiltros}
               />
 
-              {/* Results Status Strip */}
+              {/* Results Status & Page Size Strip */}
               <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs text-slate-500 dark:text-slate-400">
                 <div className="flex items-center gap-2">
                   {loadingProdutos ? (
                     <span className="inline-flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Carregando...
+                      Carregando catálogo...
                     </span>
                   ) : (
                     <span>
-                      <strong className="font-semibold text-slate-900 dark:text-white">{produtos.length}</strong>{' '}
-                      {produtos.length === 1 ? 'resultado' : 'resultados'}
+                      {totalProdutos > 0 ? (
+                        <>
+                          Exibindo{' '}
+                          <strong className="font-mono font-semibold text-slate-900 tabular-nums dark:text-white">
+                            {formatNumber(rangeStart)}–{formatNumber(rangeEnd)}
+                          </strong>{' '}
+                          de{' '}
+                          <strong className="font-mono font-semibold text-slate-900 tabular-nums dark:text-white">
+                            {formatNumber(totalProdutos)}
+                          </strong>{' '}
+                          {totalProdutos === 1 ? 'produto' : 'produtos'}
+                        </>
+                      ) : (
+                        <>0 produtos</>
+                      )}
                       {debouncedTerm ? (
                         <>
                           {' '}
@@ -816,6 +837,20 @@ export default function App() {
                       ) : null}
                     </span>
                   )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label className="hidden text-[11px] text-slate-400 sm:inline">Por página</label>
+                  <select
+                    value={pageSize}
+                    onChange={(e) => setPageSize(Number(e.target.value))}
+                    className="lakan-select !h-7 !w-auto !pr-7 text-[11px]"
+                    aria-label="Itens por página"
+                  >
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                    <option value={250}>250</option>
+                  </select>
                 </div>
               </div>
 
@@ -861,6 +896,75 @@ export default function App() {
                     onQuickAdd={(p) => void handleQuickAdd(p)}
                     addedCodes={addedCodes}
                   />
+
+                  {/* Pagination Footer */}
+                  {totalPages > 1 && (
+                    <div className="lakan-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                      <span className="text-slate-500 dark:text-slate-400">
+                        Página{' '}
+                        <strong className="font-mono text-slate-900 tabular-nums dark:text-white">
+                          {formatNumber(page)}
+                        </strong>{' '}
+                        de{' '}
+                        <strong className="font-mono text-slate-900 tabular-nums dark:text-white">
+                          {formatNumber(totalPages)}
+                        </strong>
+                      </span>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={page <= 1 || loadingProdutos}
+                          onClick={() => {
+                            setPage(1);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          aria-label="Primeira página"
+                          className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-40 dark:border-white/[0.1] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-850"
+                        >
+                          <ChevronsLeft className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={page <= 1 || loadingProdutos}
+                          onClick={() => {
+                            setPage((p) => Math.max(1, p - 1));
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          aria-label="Página anterior"
+                          className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-40 dark:border-white/[0.1] dark:bg-surface-950 dark:text-slate-200 dark:hover:bg-surface-850"
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Anterior</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={page >= totalPages || loadingProdutos}
+                          onClick={() => {
+                            setPage((p) => Math.min(totalPages, p + 1));
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          aria-label="Próxima página"
+                          className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-40 dark:border-white/[0.1] dark:bg-surface-950 dark:text-slate-200 dark:hover:bg-surface-850"
+                        >
+                          <span className="hidden sm:inline">Próxima</span>
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={page >= totalPages || loadingProdutos}
+                          onClick={() => {
+                            setPage(totalPages);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          aria-label="Última página"
+                          className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-40 dark:border-white/[0.1] dark:bg-surface-950 dark:text-slate-300 dark:hover:bg-surface-850"
+                        >
+                          <ChevronsRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </div>

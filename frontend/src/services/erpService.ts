@@ -60,7 +60,95 @@ function normalizeText(str: string): string {
 
 export interface SearchProductsResult {
   produtos: Produto[];
+  total: number;
   latencyMs: number;
+}
+
+export async function buscarProdutosPaginado(params: {
+  termo: string;
+  filtros: FiltrosCatalogoState;
+  sortField: string;
+  sortDir: 'asc' | 'desc';
+  limite: number;
+  offset: number;
+  demoMode?: boolean;
+}): Promise<SearchProductsResult> {
+  const { termo, filtros, sortField, sortDir, limite, offset, demoMode = false } = params;
+  const start = performance.now();
+
+  if (demoMode || !supabase) {
+    const raw = termo.trim();
+    const norm = normalizeText(raw);
+    const tokens = norm ? norm.split(/\s+/) : [];
+
+    const filtered = demoProdutos.filter((p) => {
+      if (filtros.dpto && p.dpto !== filtros.dpto) return false;
+      if (filtros.grupo && p.grupo !== filtros.grupo) return false;
+      if (filtros.subgrupo && p.subgrupo !== filtros.subgrupo) return false;
+      if (filtros.marca && p.marca !== filtros.marca) return false;
+      if (filtros.unidade && (p.unidade ?? 'UN').toUpperCase() !== filtros.unidade) return false;
+      if (filtros.apenasAtivos && (!p.ult_comp || (p.pr_venda ?? 0) <= 0)) return false;
+
+      if (tokens.length > 0) {
+        const hay = normalizeText(
+          `${p.codigo} ${p.ean ?? ''} ${p.descricao} ${p.marca ?? ''}`
+        );
+        return tokens.every((tok) => hay.includes(tok));
+      }
+      return true;
+    });
+
+    const sorted = [...filtered].sort((a, b) => {
+      const aExact = raw && (String(a.codigo) === raw || a.ean === raw) ? 0 : 1;
+      const bExact = raw && (String(b.codigo) === raw || b.ean === raw) ? 0 : 1;
+      if (aExact !== bExact) return aExact - bExact;
+
+      const valA = a[sortField as keyof Produto];
+      const valB = b[sortField as keyof Produto];
+      if (valA === null || valA === undefined) return 1;
+      if (valB === null || valB === undefined) return -1;
+
+      let cmp = 0;
+      if (typeof valA === 'number' && typeof valB === 'number') {
+        cmp = valA - valB;
+      } else {
+        cmp = String(valA).localeCompare(String(valB), 'pt-BR');
+      }
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+
+    return {
+      produtos: sorted.slice(offset, offset + limite),
+      total: sorted.length,
+      latencyMs: Math.max(1, Math.round(performance.now() - start)),
+    };
+  }
+
+  const { data, error } = await supabase.rpc('buscar_produtos_paginado', {
+    termo: termo.trim() || null,
+    p_dpto: filtros.dpto || null,
+    p_grupo: filtros.grupo || null,
+    p_marca: filtros.marca || null,
+    p_subgrupo: filtros.subgrupo || null,
+    p_apenas_ativos: filtros.apenasAtivos,
+    p_unidade: filtros.unidade || null,
+    p_sort_field: sortField,
+    p_sort_dir: sortDir,
+    p_limite: limite,
+    p_offset: offset,
+  });
+
+  if (error) {
+    throw new Error(`Erro ao consultar catálogo: ${error.message}`);
+  }
+
+  const payload = (data ?? { total: 0, items: [] }) as { total: number; items: Produto[] };
+
+  return {
+    produtos: payload.items ?? [],
+    total: Number(payload.total ?? 0),
+    latencyMs: Math.max(1, Math.round(performance.now() - start)),
+  };
 }
 
 export async function buscarProdutos(
@@ -105,6 +193,7 @@ export async function buscarProdutos(
 
     return {
       produtos: list.slice(0, limite),
+      total: list.length,
       latencyMs: Math.max(1, Math.round(performance.now() - start)),
     };
   }
@@ -124,8 +213,10 @@ export async function buscarProdutos(
     throw new Error(`Erro ao consultar catálogo: ${error.message}`);
   }
 
+  const items = (data ?? []) as Produto[];
   return {
-    produtos: (data ?? []) as Produto[],
+    produtos: items,
+    total: items.length,
     latencyMs: Math.max(1, Math.round(performance.now() - start)),
   };
 }

@@ -240,9 +240,9 @@ export function QuickAddBar({
         compact ? 'p-3' : 'p-3.5'
       }`}
     >
-      {/* Top row: mode toggle + status */}
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      {/* Top row: mode toggle + camera button (aligned single row, restrained contrast) */}
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -254,9 +254,9 @@ export function QuickAddBar({
                 inputRef.current?.focus();
               }
             }}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+            className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition ${
               autoMode
-                ? 'border-emerald-600/50 bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
+                ? 'border-emerald-600/45 bg-emerald-600/12 text-emerald-700 dark:text-emerald-300'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-white/[0.1] dark:bg-surface-900 dark:text-slate-300'
             }`}
             title="Quando ativo, cada bipe ou Enter soma +1 automaticamente sem pedir quantidade"
@@ -266,17 +266,17 @@ export function QuickAddBar({
                 autoMode ? 'bg-emerald-500' : 'bg-slate-400'
               }`}
             />
-            Modo Automático +1
+            <span>Modo +1</span>
             <span className="font-mono text-[10px] uppercase opacity-75">
               {autoMode ? 'ON' : 'OFF'}
             </span>
           </button>
 
           {!compact && (
-            <span className="hidden text-[11px] text-slate-500 sm:inline dark:text-slate-400">
+            <span className="hidden truncate text-[11px] text-slate-500 xl:inline dark:text-slate-400">
               {autoMode
-                ? 'Bipe ou digite código/nome e pressione Enter para somar +1'
-                : 'Selecione o item e informe a quantidade antes de incluir'}
+                ? 'Bipe ou digite e pressione Enter para somar +1'
+                : 'Selecione o item e informe a quantidade'}
             </span>
           )}
         </div>
@@ -284,10 +284,10 @@ export function QuickAddBar({
         <button
           type="button"
           onClick={onOpenScanner}
-          className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 text-xs font-medium text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:border-white/[0.12] dark:bg-surface-900 dark:text-slate-200 dark:hover:bg-surface-800"
         >
-          <ScanLine className="h-3.5 w-3.5" />
-          {autoMode ? 'Bipar câmera (+1)' : 'Câmera'}
+          <ScanLine className="h-3.5 w-3.5 text-emerald-500" />
+          <span>{autoMode ? 'Câmera (+1)' : 'Câmera'}</span>
         </button>
       </div>
 
