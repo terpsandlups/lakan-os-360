@@ -1,0 +1,38 @@
+# Variáveis de ambiente e segredos
+.env
+.env.local
+.env.*.local
+frontend/.env
+frontend/.env.local
+etl/.env
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Python / ETL
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+etl/.venv/
+etl/venv/
+*.egg-info/
+
+# Planilhas / arquivos de carga locais pesados (opcional: descomente se não quiser versionar)
+# *.xlsx
+# *.zip
+
+# Sistema operacional / IDEs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
