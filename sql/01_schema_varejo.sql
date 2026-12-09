@@ -140,6 +140,29 @@ AS $fn$
   END;
 $fn$;
 
+CREATE OR REPLACE FUNCTION public.calcular_margem_comercial(
+  p_pr_venda      NUMERIC,
+  p_custo_empresa NUMERIC
+)
+RETURNS NUMERIC
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SET search_path = public
+AS $fn$
+  SELECT CASE
+    WHEN coalesce(p_pr_venda, 0) > 0 AND coalesce(p_custo_empresa, 0) > 0 THEN
+      GREATEST(
+        -999.99::numeric,
+        LEAST(
+          99.99::numeric,
+          round(((p_pr_venda - p_custo_empresa) / p_pr_venda) * 100.0, 2)
+        )
+      )
+    ELSE NULL
+  END;
+$fn$;
+
 CREATE OR REPLACE FUNCTION public.trg_normalizar_unidade_cad_produtos()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -152,6 +175,10 @@ BEGIN
     NEW.ean,
     NEW.peso_liq,
     NEW.dpto
+  );
+  NEW.margem := public.calcular_margem_comercial(
+    NEW.pr_venda,
+    NEW.custo_empresa
   );
   RETURN NEW;
 END;

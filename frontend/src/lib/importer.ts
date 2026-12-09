@@ -116,6 +116,25 @@ export function normalizarUnidadeVenda(
   return 'UN';
 }
 
+export function calcularMargemComercial(
+  prVenda: number | null,
+  custoEmpresa: number | null
+): number | null {
+  if (
+    prVenda === null ||
+    custoEmpresa === null ||
+    !Number.isFinite(prVenda) ||
+    !Number.isFinite(custoEmpresa) ||
+    prVenda <= 0 ||
+    custoEmpresa <= 0
+  ) {
+    return null;
+  }
+  const raw = ((prVenda - custoEmpresa) / prVenda) * 100;
+  const clamped = Math.max(-999.99, Math.min(99.99, raw));
+  return Number(clamped.toFixed(2));
+}
+
 function cleanNumber(val: unknown, decimals = 2): number | null {
   if (val === null || val === undefined || val === '') return null;
   if (typeof val === 'number') {
@@ -256,6 +275,8 @@ export async function importarArquivoCatalogo(
     const dpto = cleanText(getVal('dpto'));
     const pesoLiq = cleanNumber(getVal('peso_liq'), 4);
     const unidadeBruta = cleanText(getVal('unidade'));
+    const prVenda = cleanNumber(getVal('pr_venda'), 2);
+    const custoEmpresa = cleanNumber(getVal('custo_empresa'), 4);
 
     mapByCodigo.set(codigo, {
       codigo,
@@ -268,9 +289,9 @@ export async function importarArquivoCatalogo(
       subgrupo: cleanText(getVal('subgrupo')),
       unidade: normalizarUnidadeVenda(descricao, unidadeBruta, ean, pesoLiq, dpto),
       peso_liq: pesoLiq,
-      pr_venda: cleanNumber(getVal('pr_venda'), 2),
-      custo_empresa: cleanNumber(getVal('custo_empresa'), 4),
-      margem: cleanNumber(getVal('margem'), 4),
+      pr_venda: prVenda,
+      custo_empresa: custoEmpresa,
+      margem: calcularMargemComercial(prVenda, custoEmpresa),
       pr_sug: cleanNumber(getVal('pr_sug'), 2),
       pr_min: cleanNumber(getVal('pr_min'), 2),
       ult_comp: cleanDate(getVal('ult_comp')),
@@ -281,23 +302,6 @@ export async function importarArquivoCatalogo(
   }
 
   const produtos = Array.from(mapByCodigo.values());
-
-  // Auto-detect decimal margin scale (e.g. 0.28 -> 28.0%)
-  const margens = produtos
-    .map((p) => p.margem)
-    .filter((m): m is number => m !== null && m !== 0)
-    .map((m) => Math.abs(m))
-    .sort((a, b) => a - b);
-
-  if (margens.length > 0) {
-    const p90 = margens[Math.floor(margens.length * 0.9)];
-    const median = margens[Math.floor(margens.length * 0.5)];
-    if (p90 <= 1.2 && median <= 0.95) {
-      for (const p of produtos) {
-        if (p.margem !== null) p.margem = Number((p.margem * 100).toFixed(2));
-      }
-    }
-  }
 
   let totalEnviado = 0;
   let errosEnvio = 0;

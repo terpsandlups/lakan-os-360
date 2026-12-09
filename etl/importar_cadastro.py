@@ -179,6 +179,17 @@ def normalizar_unidade_venda(
     return "UN"
 
 
+def calcular_margem_comercial(pr_venda: float | None, custo_empresa: float | None) -> float | None:
+    """Calcula a margem comercial real: ((pr_venda - custo_empresa) / pr_venda) * 100."""
+    if pr_venda is None or custo_empresa is None:
+        return None
+    if math.isnan(pr_venda) or math.isnan(custo_empresa) or pr_venda <= 0 or custo_empresa <= 0:
+        return None
+    margem = ((pr_venda - custo_empresa) / pr_venda) * 100.0
+    margem = max(-999.99, min(99.99, margem))
+    return round(margem, 2)
+
+
 def limpar_numero(valor: Any, casas: int = 2) -> float | None:
     if valor is None:
         return None
@@ -330,21 +341,12 @@ def transformar_dataframe(
         axis=1,
     )
 
-    # Detecta se a margem veio em formato decimal do Excel (ex.: 0.285 = 28.5%)
+    # Recalcula a margem comercial real a partir de pr_venda e custo_empresa
     if not manter_margem_bruta:
-        margens_validas = df_proc["margem"].dropna()
-        margens_nao_zero = margens_validas[margens_validas != 0].abs()
-        if len(margens_nao_zero) > 0:
-            p90 = float(margens_nao_zero.quantile(0.90))
-            mediana = float(margens_nao_zero.median())
-            if p90 <= 1.2 and mediana <= 0.95:
-                print(
-                    f"[ETL] Margem detectada em escala decimal (mediana={mediana:.4f}, p90={p90:.4f}). "
-                    "Convertendo para percentual (x100). Use --manter-margem-bruta para desativar."
-                )
-                df_proc["margem"] = df_proc["margem"].apply(
-                    lambda v: round(v * 100.0, 2) if v is not None else None
-                )
+        df_proc["margem"] = df_proc.apply(
+            lambda row: calcular_margem_comercial(row.get("pr_venda"), row.get("custo_empresa")),
+            axis=1,
+        )
 
     # Filtra linhas sem código ou sem descrição
     invalidos = int(df_proc["codigo"].isna().sum() + df_proc["descricao"].isna().sum())
