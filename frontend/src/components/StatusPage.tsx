@@ -1,27 +1,42 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Barcode,
   CheckCircle2,
   Database,
+  FileArchive,
   FileSpreadsheet,
+  Loader2,
   Percent,
   RefreshCw,
   Terminal,
+  Upload,
 } from 'lucide-react';
 import { formatDateTimeBR, formatNumber, formatPercent } from '../lib/formatters';
-import { carregarLogsCarga, carregarResumoCatalogo } from '../services/erpService';
+import { importarArquivoCatalogo, type ImportProgress } from '../lib/importer';
+import {
+  atualizarCatalogoDemo,
+  carregarLogsCarga,
+  carregarResumoCatalogo,
+} from '../services/erpService';
 import type { CargaLog, ResumoCatalogo } from '../types/erp';
 
 interface StatusPageProps {
   demoMode: boolean;
+  onImportSuccess?: () => void;
 }
 
-export function StatusPage({ demoMode }: StatusPageProps) {
+export function StatusPage({ demoMode, onImportSuccess }: StatusPageProps) {
   const [resumo, setResumo] = useState<ResumoCatalogo | null>(null);
   const [logs, setLogs] = useState<CargaLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSuccessMsg, setImportSuccessMsg] = useState<string | null>(null);
 
   async function refresh() {
     setLoading(true);
@@ -43,6 +58,37 @@ export function StatusPage({ demoMode }: StatusPageProps) {
   useEffect(() => {
     void refresh();
   }, [demoMode]);
+
+  async function handleFileSelected(file: File | null) {
+    if (!file) return;
+    setImporting(true);
+    setImportError(null);
+    setImportSuccessMsg(null);
+    setImportProgress({ phase: 'lendo', percent: 5, message: `Preparando ${file.name}...` });
+
+    try {
+      const result = await importarArquivoCatalogo(file, demoMode, setImportProgress);
+      if (demoMode) {
+        atualizarCatalogoDemo(result.produtos, {
+          arquivo: result.arquivo,
+          aba: result.aba,
+          totalLido: result.totalLido,
+          totalErros: result.totalErros,
+          duracaoSegundos: result.duracaoSegundos,
+        });
+      }
+      setImportSuccessMsg(
+        `Importação concluída: ${result.totalEnviado.toLocaleString('pt-BR')} SKUs processados de "${result.arquivo}" em ${result.duracaoSegundos}s.`
+      );
+      await refresh();
+      onImportSuccess?.();
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Falha ao importar arquivo.');
+    } finally {
+      setImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -72,6 +118,90 @@ export function StatusPage({ demoMode }: StatusPageProps) {
           {error}
         </div>
       )}
+
+      {/* Browser ZIP / XLSX Importer */}
+      <div className="rounded-xl border border-emerald-500/30 bg-white p-5 shadow-sm dark:bg-surface-900">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <FileArchive className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Importar Catálogo (.ZIP ou .XLSX)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Selecione o arquivo <code className="font-mono">.zip</code> ou a planilha{' '}
+                <code className="font-mono">cadastro_padronizado_varejo-v2.xlsx</code> (aba{' '}
+                <strong>Cadastro Padronizado</strong>) para carregar em lotes de 1.000 SKUs direto
+                pelo navegador.
+              </p>
+            </div>
+          </div>
+
+          <div className="shrink-0">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".zip,.xlsx,.xls"
+              disabled={importing}
+              onChange={(e) => void handleFileSelected(e.target.files?.[0] ?? null)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-500 disabled:opacity-50 sm:w-auto"
+            >
+              {importing ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Importando...
+                </>
+              ) : (
+                <>
+                  <Upload className="h-4 w-4" />
+                  Selecionar .ZIP ou .XLSX
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {importing && importProgress && (
+          <div className="mt-4 space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                {importProgress.message}
+              </span>
+              <span className="font-mono font-bold text-slate-600 dark:text-slate-300">
+                {importProgress.percent}%
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-surface-800">
+              <div
+                className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                style={{ width: `${importProgress.percent}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {importSuccessMsg && (
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            {importSuccessMsg}
+          </div>
+        )}
+
+        {importError && (
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {importError}
+          </div>
+        )}
+      </div>
 
       {/* Executive KPIs */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">

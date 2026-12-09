@@ -678,7 +678,15 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'status' && <StatusPage demoMode={demoMode} />}
+          {activeTab === 'status' && (
+            <StatusPage
+              demoMode={demoMode}
+              onImportSuccess={() => {
+                setFiltros({ dpto: '', grupo: '', subgrupo: '', marca: '', apenasAtivos: false });
+                showToast('Catálogo atualizado com os dados importados!');
+              }}
+            />
+          )}
         </main>
       </div>
 

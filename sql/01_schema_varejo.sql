@@ -425,22 +425,37 @@ REVOKE ALL ON FUNCTION public.listar_filtros_cascata(TEXT, TEXT, TEXT) FROM anon
 REVOKE ALL ON FUNCTION public.resumo_catalogo() FROM anon, public;
 
 -- Concede acesso controlado apenas para usuários autenticados
-GRANT SELECT ON public.cad_produtos TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.cad_produtos TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.op_listas TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.op_lista_itens TO authenticated;
-GRANT SELECT ON public.op_cargas_log TO authenticated;
+GRANT SELECT, INSERT ON public.op_cargas_log TO authenticated;
 
 GRANT EXECUTE ON FUNCTION public.buscar_produtos(TEXT, TEXT, TEXT, TEXT, INT, TEXT, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.listar_filtros_cascata(TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.resumo_catalogo() TO authenticated;
 
--- Políticas RLS: cad_produtos (leitura apenas para authenticated; carga via service_role)
+-- Políticas RLS: cad_produtos (leitura e importação para authenticated)
 DROP POLICY IF EXISTS "cad_produtos_select_authenticated" ON public.cad_produtos;
 CREATE POLICY "cad_produtos_select_authenticated"
   ON public.cad_produtos
   FOR SELECT
   TO authenticated
   USING (true);
+
+DROP POLICY IF EXISTS "cad_produtos_insert_authenticated" ON public.cad_produtos;
+CREATE POLICY "cad_produtos_insert_authenticated"
+  ON public.cad_produtos
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (auth.uid() IS NOT NULL);
+
+DROP POLICY IF EXISTS "cad_produtos_update_authenticated" ON public.cad_produtos;
+CREATE POLICY "cad_produtos_update_authenticated"
+  ON public.cad_produtos
+  FOR UPDATE
+  TO authenticated
+  USING (true)
+  WITH CHECK (auth.uid() IS NOT NULL);
 
 -- Políticas RLS: op_listas (leitura e escrita para authenticated)
 DROP POLICY IF EXISTS "op_listas_select_authenticated" ON public.op_listas;
@@ -502,10 +517,17 @@ CREATE POLICY "op_lista_itens_delete_authenticated"
   TO authenticated
   USING (true);
 
--- Políticas RLS: op_cargas_log (auditoria visível para authenticated; escrita via service_role)
+-- Políticas RLS: op_cargas_log (auditoria visível e gravável por authenticated)
 DROP POLICY IF EXISTS "op_cargas_log_select_authenticated" ON public.op_cargas_log;
 CREATE POLICY "op_cargas_log_select_authenticated"
   ON public.op_cargas_log
   FOR SELECT
   TO authenticated
   USING (true);
+
+DROP POLICY IF EXISTS "op_cargas_log_insert_authenticated" ON public.op_cargas_log;
+CREATE POLICY "op_cargas_log_insert_authenticated"
+  ON public.op_cargas_log
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (auth.uid() IS NOT NULL);

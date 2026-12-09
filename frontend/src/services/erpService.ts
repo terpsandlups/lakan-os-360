@@ -20,8 +20,32 @@ import type {
 } from '../types/erp';
 
 // Estado em memória para Modo Demonstração (quando Supabase não está configurado)
+let demoProdutos: Produto[] = structuredClone(DEMO_PRODUTOS);
 let demoListas: OpLista[] = structuredClone(DEMO_LISTAS_INICIAIS);
 let demoItens: OpListaItem[] = structuredClone(DEMO_ITENS_INICIAIS);
+let demoLogs: CargaLog[] = structuredClone(DEMO_CARGAS_LOG);
+
+export function atualizarCatalogoDemo(
+  produtos: Produto[],
+  logInfo: { arquivo: string; aba: string; totalLido: number; totalErros: number; duracaoSegundos: number }
+): void {
+  demoProdutos = produtos;
+  demoLogs = [
+    {
+      id: `demo-carga-${Date.now()}`,
+      arquivo: logInfo.arquivo,
+      aba: logInfo.aba,
+      total_lido: logInfo.totalLido,
+      total_enviado: produtos.length,
+      total_erros: logInfo.totalErros,
+      duracao_segundos: logInfo.duracaoSegundos,
+      status: 'sucesso',
+      mensagem: `Importado via navegador (${produtos.length.toLocaleString('pt-BR')} SKUs em memória).`,
+      executado_em: new Date().toISOString(),
+    },
+    ...demoLogs,
+  ];
+}
 
 function normalizeText(str: string): string {
   return str
@@ -49,7 +73,7 @@ export async function buscarProdutos(
     const norm = normalizeText(raw);
     const tokens = norm ? norm.split(/\s+/) : [];
 
-    let list = DEMO_PRODUTOS.filter((p) => {
+    let list = demoProdutos.filter((p) => {
       if (filtros.dpto && p.dpto !== filtros.dpto) return false;
       if (filtros.grupo && p.grupo !== filtros.grupo) return false;
       if (filtros.subgrupo && p.subgrupo !== filtros.subgrupo) return false;
@@ -111,12 +135,12 @@ export async function listarFiltrosCascata(
     const uniq = (arr: (string | null)[]) =>
       Array.from(new Set(arr.filter((v): v is string => Boolean(v)))).sort();
 
-    const byDpto = DEMO_PRODUTOS.filter((p) => !dpto || p.dpto === dpto);
+    const byDpto = demoProdutos.filter((p) => !dpto || p.dpto === dpto);
     const byGrupo = byDpto.filter((p) => !grupo || p.grupo === grupo);
     const bySub = byGrupo.filter((p) => !subgrupo || p.subgrupo === subgrupo);
 
     return {
-      dptos: uniq(DEMO_PRODUTOS.map((p) => p.dpto)),
+      dptos: uniq(demoProdutos.map((p) => p.dpto)),
       grupos: uniq(byDpto.map((p) => p.grupo)),
       subgrupos: uniq(byGrupo.map((p) => p.subgrupo)),
       marcas: uniq(bySub.map((p) => p.marca)),
@@ -274,7 +298,7 @@ export async function carregarItensLista(
       .filter((i) => i.lista_id === listaId)
       .map((i) => ({
         ...i,
-        produto: i.produto ?? DEMO_PRODUTOS.find((p) => p.codigo === i.produto_codigo),
+        produto: i.produto ?? demoProdutos.find((p) => p.codigo === i.produto_codigo),
       }));
   }
 
@@ -413,7 +437,20 @@ export async function removerItemLista(itemId: string, demoMode = false): Promis
 
 export async function carregarResumoCatalogo(demoMode = false): Promise<ResumoCatalogo> {
   if (demoMode || !supabase) {
-    return DEMO_RESUMO;
+    const comMargem = demoProdutos.filter((p) => p.margem !== null && (p.pr_venda ?? 0) > 0);
+    const margemMedia =
+      comMargem.length > 0
+        ? Number((comMargem.reduce((acc, p) => acc + (p.margem ?? 0), 0) / comMargem.length).toFixed(2))
+        : DEMO_RESUMO.margem_media;
+    return {
+      total_skus: demoProdutos.length,
+      skus_ativos: demoProdutos.filter((p) => p.ult_comp !== null && (p.pr_venda ?? 0) > 0).length,
+      skus_sem_compra: demoProdutos.filter((p) => p.ult_comp === null).length,
+      skus_com_ean: demoProdutos.filter((p) => Boolean(p.ean)).length,
+      margem_media: margemMedia,
+      total_dptos: new Set(demoProdutos.map((p) => p.dpto).filter(Boolean)).size,
+      ultima_atualizacao: new Date().toISOString(),
+    };
   }
 
   const { data, error } = await supabase.rpc('resumo_catalogo');
@@ -426,7 +463,7 @@ export async function carregarResumoCatalogo(demoMode = false): Promise<ResumoCa
 
 export async function carregarLogsCarga(demoMode = false): Promise<CargaLog[]> {
   if (demoMode || !supabase) {
-    return DEMO_CARGAS_LOG;
+    return demoLogs;
   }
 
   const { data, error } = await supabase
