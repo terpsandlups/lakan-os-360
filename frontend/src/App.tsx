@@ -48,6 +48,8 @@ import { BarcodeScannerModal } from './components/BarcodeScannerModal';
 import { ListDrawer } from './components/ListDrawer';
 import { ListsPage } from './components/ListsPage';
 import { StatusPage } from './components/StatusPage';
+import { playScanBeep, type QuickAddFeedback } from './components/QuickAddBar';
+import { isPesavel } from './lib/formatters';
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
@@ -61,8 +63,31 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('catalogo');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerTarget, setScannerTarget] = useState<'catalog' | 'list'>('catalog');
+  const [scannerSessionCount, setScannerSessionCount] = useState(0);
   const [selectedProduto, setSelectedProduto] = useState<Produto | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Automatic +1 collector mode for Lists & Drawer
+  const [autoAddMode, setAutoAddMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('lakan-os-auto-add');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [lastScanFeedback, setLastScanFeedback] = useState<QuickAddFeedback | null>(null);
+  const [highlightedCodigo, setHighlightedCodigo] = useState<number | null>(null);
+
+  const handleToggleAutoAddMode = useCallback((next: boolean) => {
+    setAutoAddMode(next);
+    try {
+      localStorage.setItem('lakan-os-auto-add', String(next));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   // Search & Catalog state
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -94,6 +119,24 @@ export default function App() {
   const [listas, setListas] = useState<OpLista[]>([]);
   const [activeListaId, setActiveListaId] = useState<string | null>(null);
   const [activeItens, setActiveItens] = useState<OpListaItem[]>([]);
+
+  // Refs & serialized queue for rapid barcode scans (prevents duplicate SKUs & stale state)
+  const activeItensRef = useRef<OpListaItem[]>([]);
+  const listasRef = useRef<OpLista[]>([]);
+  const activeListaIdRef = useRef<string | null>(null);
+  const addQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  useEffect(() => {
+    activeItensRef.current = activeItens;
+  }, [activeItens]);
+
+  useEffect(() => {
+    listasRef.current = listas;
+  }, [listas]);
+
+  useEffect(() => {
+    activeListaIdRef.current = activeListaId;
+  }, [activeListaId]);
 
   const isAuthenticated = Boolean(session) || demoMode;
 
@@ -267,21 +310,177 @@ export default function App() {
     }
   }
 
-  // Ensure an active list exists before adding an item
-  async function ensureActiveLista(): Promise<OpLista> {
-    if (activeLista) return activeLista;
+  // Ensure an active list exists before adding an item (ref-safe for rapid scans)
+  const ensureActiveLista = useCallback(async (): Promise<OpLista> => {
+    const currentId = activeListaIdRef.current;
+    const existingLista = listasRef.current.find((l) => l.id === currentId);
+    if (existingLista) return existingLista;
+
     const nova = await criarOpLista(
       {
-        titulo: `Pedido de Rebaixa ${new Date().toLocaleDateString('pt-BR')}`,
-        tipo: 'rebaixa',
+        titulo: `Contagem ${new Date().toLocaleDateString('pt-BR')}`,
+        tipo: 'contagem',
         loja: 'Loja 01',
       },
       demoMode
     );
-    setListas((prev) => [nova, ...prev]);
+    listasRef.current = [nova, ...listasRef.current];
+    activeListaIdRef.current = nova.id;
+    setListas(listasRef.current);
     setActiveListaId(nova.id);
     return nova;
-  }
+  }, [demoMode]);
+
+  const enqueueListAdd = useCallback(
+    (params: {
+      produto: Produto;
+      quantidade: number;
+      preco_sugerido_rebaixa?: number | null;
+      motivo_rebaixa?: MotivoRebaixa | null;
+      data_validade?: string | null;
+      observacao?: string | null;
+      silentToast?: boolean;
+    }): Promise<QuickAddFeedback | null> => {
+      const task = addQueueRef.current
+        .catch(() => null)
+        .then(async (): Promise<QuickAddFeedback | null> => {
+          try {
+            const targetLista = await ensureActiveLista();
+            const currentItems = activeItensRef.current;
+            const existing = currentItems.find(
+              (i) => i.produto_codigo === params.produto.codigo
+            );
+            const unitLabel = isPesavel(params.produto.unidade) ? 'KG' : 'UN';
+
+            // Sempre soma a quantidade quando o SKU já existe na lista (10 bipes iguais = 1 SKU com qtd 10)
+            if (existing) {
+              const nextQty = Number((existing.quantidade + params.quantidade).toFixed(3));
+              const updates: Partial<
+                Pick<
+                  OpListaItem,
+                  | 'quantidade'
+                  | 'preco_sugerido_rebaixa'
+                  | 'motivo_rebaixa'
+                  | 'data_validade'
+                  | 'observacao'
+                >
+              > = { quantidade: nextQty };
+
+              if (params.preco_sugerido_rebaixa !== undefined) {
+                updates.preco_sugerido_rebaixa = params.preco_sugerido_rebaixa;
+              }
+              if (params.motivo_rebaixa !== undefined) {
+                updates.motivo_rebaixa = params.motivo_rebaixa;
+              }
+              if (params.data_validade !== undefined) {
+                updates.data_validade = params.data_validade;
+              }
+              if (params.observacao !== undefined) {
+                updates.observacao = params.observacao;
+              }
+
+              await atualizarItemLista(existing.id, updates, demoMode);
+              const updatedItem: OpListaItem = { ...existing, ...updates };
+              // Move o SKU atualizado para o topo da lista para visualização imediata
+              const nextList = [
+                updatedItem,
+                ...currentItems.filter((i) => i.id !== existing.id),
+              ];
+              activeItensRef.current = nextList;
+              setActiveItens(nextList);
+
+              const feedback: QuickAddFeedback = {
+                codigo: params.produto.codigo,
+                descricao: params.produto.descricao,
+                quantidadeTotal: nextQty,
+                unidade: unitLabel,
+                delta: params.quantidade,
+                timestamp: Date.now(),
+              };
+              setLastScanFeedback(feedback);
+              setHighlightedCodigo(params.produto.codigo);
+              window.setTimeout(() => {
+                setHighlightedCodigo((prev) =>
+                  prev === params.produto.codigo ? null : prev
+                );
+              }, 1400);
+
+              if (!params.silentToast) {
+                showToast(
+                  `${params.produto.descricao} — Qtd: ${nextQty} ${unitLabel}`
+                );
+              }
+              return feedback;
+            }
+
+            const defaultRebaixa =
+              targetLista.tipo === 'rebaixa'
+                ? (params.preco_sugerido_rebaixa ??
+                  params.produto.pr_min ??
+                  (params.produto.pr_venda
+                    ? Number((params.produto.pr_venda * 0.85).toFixed(2))
+                    : null))
+                : null;
+
+            const added = await adicionarItemLista(
+              {
+                lista_id: targetLista.id,
+                produto: params.produto,
+                quantidade: params.quantidade,
+                preco_sugerido_rebaixa: defaultRebaixa,
+                motivo_rebaixa:
+                  targetLista.tipo === 'rebaixa'
+                    ? (params.motivo_rebaixa ?? 'Validade Próxima')
+                    : null,
+                data_validade: params.data_validade ?? null,
+                observacao: params.observacao ?? null,
+              },
+              demoMode
+            );
+
+            const nextList = [added, ...currentItems];
+            activeItensRef.current = nextList;
+            setActiveItens(nextList);
+
+            const nextListas = listasRef.current.map((l) =>
+              l.id === targetLista.id
+                ? { ...l, itens_count: nextList.length, atualizado_em: new Date().toISOString() }
+                : l
+            );
+            listasRef.current = nextListas;
+            setListas(nextListas);
+
+            const feedback: QuickAddFeedback = {
+              codigo: params.produto.codigo,
+              descricao: params.produto.descricao,
+              quantidadeTotal: added.quantidade,
+              unidade: unitLabel,
+              delta: params.quantidade,
+              timestamp: Date.now(),
+            };
+            setLastScanFeedback(feedback);
+            setHighlightedCodigo(params.produto.codigo);
+            window.setTimeout(() => {
+              setHighlightedCodigo((prev) =>
+                prev === params.produto.codigo ? null : prev
+              );
+            }, 1400);
+
+            if (!params.silentToast) {
+              showToast(`Adicionado: ${params.produto.descricao}`);
+            }
+            return feedback;
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Erro ao adicionar item.');
+            return null;
+          }
+        });
+
+      addQueueRef.current = task;
+      return task;
+    },
+    [demoMode, ensureActiveLista, showToast]
+  );
 
   async function handleAddToLista(params: {
     produto: Produto;
@@ -291,52 +490,11 @@ export default function App() {
     data_validade?: string | null;
     observacao?: string | null;
   }) {
-    try {
-      const targetLista = await ensureActiveLista();
-      const existing = activeItens.find((i) => i.produto_codigo === params.produto.codigo);
-
-      if (existing && targetLista.tipo !== 'rebaixa') {
-        const nextQty = existing.quantidade + params.quantidade;
-        await atualizarItemLista(existing.id, { quantidade: nextQty }, demoMode);
-        setActiveItens((prev) =>
-          prev.map((i) => (i.id === existing.id ? { ...i, quantidade: nextQty } : i))
-        );
-        showToast(`Quantidade atualizada: ${params.produto.descricao} (${nextQty})`);
-        return;
-      }
-
-      const defaultRebaixa =
-        targetLista.tipo === 'rebaixa'
-          ? (params.preco_sugerido_rebaixa ??
-            params.produto.pr_min ??
-            (params.produto.pr_venda ? Number((params.produto.pr_venda * 0.85).toFixed(2)) : null))
-          : null;
-
-      const added = await adicionarItemLista(
-        {
-          lista_id: targetLista.id,
-          produto: params.produto,
-          quantidade: params.quantidade,
-          preco_sugerido_rebaixa: defaultRebaixa,
-          motivo_rebaixa:
-            targetLista.tipo === 'rebaixa'
-              ? (params.motivo_rebaixa ?? 'Validade Próxima')
-              : null,
-          data_validade: params.data_validade ?? null,
-          observacao: params.observacao ?? null,
-        },
-        demoMode
-      );
-
-      setActiveItens((prev) => [added, ...prev]);
-      showToast(`Adicionado em "${targetLista.titulo}"`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Erro ao adicionar item.');
-    }
+    await enqueueListAdd(params);
   }
 
-  async function handleQuickAdd(produto: Produto) {
-    await handleAddToLista({ produto, quantidade: 1 });
+  async function handleQuickAdd(produto: Produto, quantidade = 1): Promise<QuickAddFeedback | null> {
+    return enqueueListAdd({ produto, quantidade, silentToast: activeTab === 'listas' || drawerOpen });
   }
 
   async function handleCreateLista(payload: {
@@ -347,7 +505,10 @@ export default function App() {
   }) {
     try {
       const nova = await criarOpLista(payload, demoMode);
-      setListas((prev) => [nova, ...prev]);
+      listasRef.current = [nova, ...listasRef.current];
+      activeListaIdRef.current = nova.id;
+      activeItensRef.current = [];
+      setListas(listasRef.current);
       setActiveListaId(nova.id);
       setActiveItens([]);
       showToast(`Lista "${nova.titulo}" criada`);
@@ -394,7 +555,11 @@ export default function App() {
   ) {
     try {
       await atualizarItemLista(itemId, updates, demoMode);
-      setActiveItens((prev) => prev.map((i) => (i.id === itemId ? { ...i, ...updates } : i)));
+      const next = activeItensRef.current.map((i) =>
+        i.id === itemId ? { ...i, ...updates } : i
+      );
+      activeItensRef.current = next;
+      setActiveItens(next);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erro ao salvar alteração.');
     }
@@ -403,21 +568,66 @@ export default function App() {
   async function handleRemoveItem(itemId: string) {
     try {
       await removerItemLista(itemId, demoMode);
-      setActiveItens((prev) => prev.filter((i) => i.id !== itemId));
+      const next = activeItensRef.current.filter((i) => i.id !== itemId);
+      activeItensRef.current = next;
+      setActiveItens(next);
+      if (activeListaIdRef.current) {
+        const nextListas = listasRef.current.map((l) =>
+          l.id === activeListaIdRef.current ? { ...l, itens_count: next.length } : l
+        );
+        listasRef.current = nextListas;
+        setListas(nextListas);
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erro ao remover item.');
     }
   }
 
-  // Handle Barcode Scanner result: instant lookup and open product modal immediately
+  // Handle Barcode Scanner result (Catalog lookup OR List +1 collector mode)
   const handleBarcodeScan = useCallback(
     async (ean: string) => {
+      const clean = ean.trim();
+      if (!clean) return;
+
+      if (scannerTarget === 'list') {
+        try {
+          const res = await buscarProdutos(
+            clean,
+            { dpto: '', grupo: '', subgrupo: '', marca: '', unidade: '', apenasAtivos: false },
+            5,
+            demoMode
+          );
+          const exact =
+            res.produtos.find((p) => p.ean === clean || String(p.codigo) === clean) ??
+            res.produtos[0];
+
+          if (!exact) {
+            playScanBeep(false);
+            showToast(`Código ${clean} não encontrado`);
+            return;
+          }
+
+          if (autoAddMode) {
+            const fb = await enqueueListAdd({ produto: exact, quantidade: 1, silentToast: true });
+            if (fb) {
+              setScannerSessionCount((c) => c + 1);
+            }
+          } else {
+            setScannerOpen(false);
+            setSelectedProduto(exact);
+          }
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Erro ao consultar código.');
+        }
+        return;
+      }
+
       setScannerOpen(false);
       setActiveTab('catalogo');
-      setSearchTerm(ean);
+      setSearchTerm(clean);
       try {
         const res = await buscarProdutos(
-          ean,
+          clean,
           { dpto: '', grupo: '', subgrupo: '', marca: '', unidade: '', apenasAtivos: false },
           10,
           demoMode
@@ -425,16 +635,22 @@ export default function App() {
         setProdutos(res.produtos);
         if (res.produtos.length > 0) {
           setSelectedProduto(res.produtos[0]);
-          showToast(`Código ${ean} localizado`);
+          showToast(`Código ${clean} localizado`);
         } else {
-          showToast(`Nenhum produto encontrado para ${ean}`);
+          showToast(`Nenhum produto encontrado para ${clean}`);
         }
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Erro ao consultar EAN.');
       }
     },
-    [demoMode, showToast]
+    [autoAddMode, demoMode, enqueueListAdd, scannerTarget, showToast]
   );
+
+  const openListScanner = useCallback(() => {
+    setScannerTarget('list');
+    setScannerSessionCount(0);
+    setScannerOpen(true);
+  }, []);
 
   async function handleLogout() {
     if (demoMode) {
@@ -522,7 +738,11 @@ export default function App() {
             {/* Camera Barcode Scanner Button */}
             <button
               type="button"
-              onClick={() => setScannerOpen(true)}
+              onClick={() => {
+                setScannerTarget(activeTab === 'listas' ? 'list' : 'catalog');
+                setScannerSessionCount(0);
+                setScannerOpen(true);
+              }}
               className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-500"
               title="Ler código de barras pela câmera"
             >
@@ -648,9 +868,16 @@ export default function App() {
 
           {activeTab === 'listas' && (
             <ListsPage
+              demoMode={demoMode}
               listas={listas}
               activeLista={activeLista}
               itens={activeItens}
+              autoAddMode={autoAddMode}
+              onToggleAutoAddMode={handleToggleAutoAddMode}
+              lastFeedback={lastScanFeedback}
+              highlightedCodigo={highlightedCodigo}
+              onQuickAddProduto={handleQuickAdd}
+              onOpenScanner={openListScanner}
               onSelectLista={setActiveListaId}
               onCreateLista={handleCreateLista}
               onUpdateLista={handleUpdateLista}
@@ -705,15 +932,25 @@ export default function App() {
         open={scannerOpen}
         onClose={() => setScannerOpen(false)}
         onScan={(ean) => void handleBarcodeScan(ean)}
+        continuous={scannerTarget === 'list' && autoAddMode}
+        lastFeedback={lastScanFeedback}
+        scanCount={scannerSessionCount}
       />
 
       {/* Slide-over Active List Drawer */}
       <ListDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
+        demoMode={demoMode}
         listas={listas}
         activeLista={activeLista}
         itens={activeItens}
+        autoAddMode={autoAddMode}
+        onToggleAutoAddMode={handleToggleAutoAddMode}
+        lastFeedback={lastScanFeedback}
+        highlightedCodigo={highlightedCodigo}
+        onQuickAddProduto={handleQuickAdd}
+        onOpenScanner={openListScanner}
         onSelectLista={setActiveListaId}
         onCreateLista={handleCreateLista}
         onUpdateItem={handleUpdateItem}

@@ -22,13 +22,28 @@ import {
   STATUS_LISTA_LABELS,
   TIPO_LISTA_LABELS,
 } from '../lib/formatters';
-import type { MotivoRebaixa, OpLista, OpListaItem, StatusLista, TipoLista } from '../types/erp';
+import type {
+  MotivoRebaixa,
+  OpLista,
+  OpListaItem,
+  Produto,
+  StatusLista,
+  TipoLista,
+} from '../types/erp';
 import { MarginBadge } from './MarginBadge';
+import { QuantityStepper, QuickAddBar, type QuickAddFeedback } from './QuickAddBar';
 
 interface ListsPageProps {
+  demoMode: boolean;
   listas: OpLista[];
   activeLista: OpLista | null;
   itens: OpListaItem[];
+  autoAddMode: boolean;
+  onToggleAutoAddMode: (next: boolean) => void;
+  lastFeedback: QuickAddFeedback | null;
+  highlightedCodigo: number | null;
+  onQuickAddProduto: (produto: Produto, quantidade: number) => Promise<QuickAddFeedback | null>;
+  onOpenScanner: () => void;
   onSelectLista: (listaId: string) => void;
   onCreateLista: (payload: {
     titulo: string;
@@ -65,9 +80,16 @@ const STATUS_BADGE: Record<StatusLista, string> = {
 };
 
 export function ListsPage({
+  demoMode,
   listas,
   activeLista,
   itens,
+  autoAddMode,
+  onToggleAutoAddMode,
+  lastFeedback,
+  highlightedCodigo,
+  onQuickAddProduto,
+  onOpenScanner,
   onSelectLista,
   onCreateLista,
   onUpdateLista,
@@ -308,11 +330,21 @@ export function ListsPage({
         {/* Active List Detail Workspace */}
         <div className="min-w-0 lg:col-span-8">
           {!activeLista ? (
-            <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center dark:border-slate-800 dark:bg-surface-900">
-              <ClipboardList className="h-8 w-8 text-slate-300 dark:text-slate-600" />
-              <p className="mt-2 text-sm font-semibold text-slate-600 dark:text-slate-300">
-                Selecione ou crie uma lista para começar
-              </p>
+            <div className="lakan-card space-y-4 p-4 sm:p-5">
+              <QuickAddBar
+                demoMode={demoMode}
+                autoMode={autoAddMode}
+                onToggleAutoMode={onToggleAutoAddMode}
+                onAddProduto={onQuickAddProduto}
+                onOpenScanner={onOpenScanner}
+                lastFeedback={lastFeedback}
+              />
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 py-10 text-center dark:border-white/[0.08]">
+                <ClipboardList className="h-7 w-7 text-slate-300 dark:text-slate-600" />
+                <p className="mt-2 text-sm font-medium text-slate-600 dark:text-slate-300">
+                  Selecione uma lista ou bipe um produto acima para iniciar uma nova contagem
+                </p>
+              </div>
             </div>
           ) : (
             <div className="space-y-4 rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-surface-900">
@@ -373,6 +405,16 @@ export function ListsPage({
                   </button>
                 </div>
               </div>
+
+              {/* Quick Add / Barcode Collector Bar (+1 Auto Mode) */}
+              <QuickAddBar
+                demoMode={demoMode}
+                autoMode={autoAddMode}
+                onToggleAutoMode={onToggleAutoAddMode}
+                onAddProduto={onQuickAddProduto}
+                onOpenScanner={onOpenScanner}
+                lastFeedback={lastFeedback}
+              />
 
               {/* KPI Strip */}
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -440,34 +482,37 @@ export function ListsPage({
                         const margemProj = calcularMargemProjetada(prReb, custo);
                         const impacto = (prAtual - prReb) * item.quantidade;
 
+                        const isHighlighted = highlightedCodigo === item.produto_codigo;
                         return (
-                          <tr key={item.id} className="align-middle">
+                          <tr
+                            key={item.id}
+                            className={`align-middle transition-colors duration-300 ${
+                              isHighlighted
+                                ? 'bg-emerald-500/12 dark:bg-emerald-500/15'
+                                : ''
+                            }`}
+                          >
                             <td className="max-w-[230px] py-2.5 pr-2">
                               <div className="truncate font-semibold text-slate-900 dark:text-white">
                                 {item.produto?.descricao || `SKU ${item.produto_codigo}`}
                               </div>
                               <div className="font-mono text-[10px] text-slate-400">
                                 #{item.produto_codigo}{' '}
+                                {item.produto?.ean ? `• ${item.produto.ean} ` : ''}
                                 {custo !== null ? `• Custo ${formatCurrency(custo)}` : ''}
                               </div>
                             </td>
 
                             <td className="px-2 py-2.5 text-right">
-                              <div className="inline-flex items-center gap-1">
-                                <input
-                                  type="number"
-                                  step={isPesavel(item.produto?.unidade) ? '0.001' : '1'}
-                                  min={isPesavel(item.produto?.unidade) ? '0.001' : '1'}
-                                  defaultValue={item.quantidade}
-                                  onBlur={(e) => {
-                                    const v = Number(e.target.value);
-                                    if (v > 0 && v !== item.quantidade) {
-                                      void onUpdateItem(item.id, { quantidade: v });
-                                    }
-                                  }}
-                                  className="w-16 rounded border border-slate-200 bg-slate-50 px-1.5 py-1 text-right font-mono text-xs font-semibold outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-surface-950"
+                              <div className="inline-flex items-center gap-1.5">
+                                <QuantityStepper
+                                  value={item.quantidade}
+                                  unidade={item.produto?.unidade}
+                                  onChange={(nextQty) =>
+                                    void onUpdateItem(item.id, { quantidade: nextQty })
+                                  }
                                 />
-                                <span className="font-mono text-[10px] text-slate-400">
+                                <span className="font-mono text-[10px] font-medium text-slate-400">
                                   {isPesavel(item.produto?.unidade) ? 'KG' : 'UN'}
                                 </span>
                               </div>

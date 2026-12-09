@@ -21,14 +21,22 @@ import {
   isPesavel,
   TIPO_LISTA_LABELS,
 } from '../lib/formatters';
-import type { MotivoRebaixa, OpLista, OpListaItem, TipoLista } from '../types/erp';
+import type { MotivoRebaixa, OpLista, OpListaItem, Produto, TipoLista } from '../types/erp';
+import { QuantityStepper, QuickAddBar, type QuickAddFeedback } from './QuickAddBar';
 
 interface ListDrawerProps {
   open: boolean;
   onClose: () => void;
+  demoMode: boolean;
   listas: OpLista[];
   activeLista: OpLista | null;
   itens: OpListaItem[];
+  autoAddMode: boolean;
+  onToggleAutoAddMode: (next: boolean) => void;
+  lastFeedback: QuickAddFeedback | null;
+  highlightedCodigo: number | null;
+  onQuickAddProduto: (produto: Produto, quantidade: number) => Promise<QuickAddFeedback | null>;
+  onOpenScanner: () => void;
   onSelectLista: (listaId: string) => void;
   onCreateLista: (payload: { titulo: string; tipo: TipoLista; loja?: string }) => Promise<void>;
   onUpdateItem: (
@@ -50,9 +58,16 @@ const MOTIVOS: MotivoRebaixa[] = ['Validade Próxima', 'Avaria', 'Giro Baixo', '
 export function ListDrawer({
   open,
   onClose,
+  demoMode,
   listas,
   activeLista,
   itens,
+  autoAddMode,
+  onToggleAutoAddMode,
+  lastFeedback,
+  highlightedCodigo,
+  onQuickAddProduto,
+  onOpenScanner,
   onSelectLista,
   onCreateLista,
   onUpdateItem,
@@ -218,6 +233,18 @@ export function ListDrawer({
               </div>
             </form>
           )}
+
+          <div className="mt-3">
+            <QuickAddBar
+              demoMode={demoMode}
+              autoMode={autoAddMode}
+              onToggleAutoMode={onToggleAutoAddMode}
+              onAddProduto={onQuickAddProduto}
+              onOpenScanner={onOpenScanner}
+              lastFeedback={lastFeedback}
+              compact
+            />
+          </div>
         </div>
 
         {/* Items list */}
@@ -241,10 +268,15 @@ export function ListDrawer({
               const impacto = (prAtual - prReb) * item.quantidade;
               const abaixoCusto = isRebaixa && custo !== null && prReb < custo;
 
+              const isHighlighted = highlightedCodigo === item.produto_codigo;
               return (
                 <div
                   key={item.id}
-                  className="rounded-xl border border-slate-200/90 bg-white p-3 dark:border-slate-800 dark:bg-surface-950/60"
+                  className={`rounded-xl border p-3 transition-colors duration-300 ${
+                    isHighlighted
+                      ? 'border-emerald-500/60 bg-emerald-500/10 dark:bg-emerald-500/15'
+                      : 'border-slate-200/90 bg-white dark:border-slate-800 dark:bg-surface-950/60'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -273,21 +305,13 @@ export function ListDrawer({
                   {/* Inline editors */}
                   <div className="mt-2.5 grid grid-cols-2 gap-2">
                     <div>
-                      <label className="mb-0.5 block text-[10px] font-semibold uppercase text-slate-400">
+                      <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-400">
                         Quantidade ({isPesavel(item.produto?.unidade) ? 'KG' : 'UN'})
                       </label>
-                      <input
-                        type="number"
-                        step={isPesavel(item.produto?.unidade) ? '0.001' : '1'}
-                        min={isPesavel(item.produto?.unidade) ? '0.001' : '1'}
-                        defaultValue={item.quantidade}
-                        onBlur={(e) => {
-                          const v = Number(e.target.value);
-                          if (v > 0 && v !== item.quantidade) {
-                            void onUpdateItem(item.id, { quantidade: v });
-                          }
-                        }}
-                        className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-xs font-semibold text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-surface-900 dark:text-white"
+                      <QuantityStepper
+                        value={item.quantidade}
+                        unidade={item.produto?.unidade}
+                        onChange={(nextQty) => void onUpdateItem(item.id, { quantidade: nextQty })}
                       />
                     </div>
 
@@ -393,6 +417,18 @@ export function ListDrawer({
               );
             })
           )}
+
+          <div className="mt-3">
+            <QuickAddBar
+              demoMode={demoMode}
+              autoMode={autoAddMode}
+              onToggleAutoMode={onToggleAutoAddMode}
+              onAddProduto={onQuickAddProduto}
+              onOpenScanner={onOpenScanner}
+              lastFeedback={lastFeedback}
+              compact
+            />
+          </div>
         </div>
 
         {/* Consolidated Footer + Exports */}
