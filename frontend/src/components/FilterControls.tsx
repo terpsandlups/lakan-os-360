@@ -14,7 +14,9 @@ function normalize(text: string): string {
     .toLowerCase();
 }
 
-const MAX_RENDERED_OPTIONS = 150;
+const ROW_HEIGHT = 32;
+const VIEWPORT_HEIGHT = 256;
+const OVERSCAN = 8;
 
 interface FilterPillProps {
   label: string;
@@ -28,8 +30,8 @@ interface FilterPillProps {
 }
 
 /**
- * Botão de filtro com lista pesquisável (padrão "faceted filter"):
- * vazio = contorno tracejado; selecionado = rótulo + valor + limpar.
+ * Botão de filtro com lista pesquisável e virtualizada (carrega todas as opções
+ * sem limite de itens e mantendo fluidez mesmo com milhares de marcas/fornecedores).
  */
 export function FilterPill({
   label,
@@ -44,13 +46,20 @@ export function FilterPill({
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const optionsRef = useRef(options);
+  const valueRef = useRef(value);
+  optionsRef.current = options;
+  valueRef.current = value;
+
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  const [scrollTop, setScrollTop] = useState(0);
   const [alignRight, setAlignRight] = useState(false);
 
   const selected = options.find((o) => o.value === value);
   const isDisabled = disabled || (options.length === 0 && !value);
+  const hasQuery = query.trim().length > 0;
 
   const filtered = useMemo(() => {
     const q = normalize(query.trim());
@@ -58,9 +67,24 @@ export function FilterPill({
     return options.filter((o) => normalize(o.label).includes(q));
   }, [options, query]);
 
-  const visible = filtered.slice(0, MAX_RENDERED_OPTIONS);
-  // índice 0 é sempre a opção "Todos"
-  const totalRows = visible.length + 1;
+  // Sem busca: índice 0 = "Todos" e 1..N = todas as opções.
+  // Com busca: mostra direto as opções filtradas para que Enter selecione o primeiro resultado.
+  const rows = useMemo<Array<{ isAll: boolean; option?: FilterOption }>>(
+    () =>
+      hasQuery
+        ? filtered.map((option) => ({ isAll: false, option }))
+        : [{ isAll: true }, ...filtered.map((option) => ({ isAll: false, option }))],
+    [filtered, hasQuery]
+  );
+
+  const totalRows = rows.length;
+  const totalHeight = totalRows * ROW_HEIGHT;
+  const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+  const endIndex = Math.min(
+    totalRows,
+    Math.ceil((scrollTop + VIEWPORT_HEIGHT) / ROW_HEIGHT) + OVERSCAN
+  );
+  const visibleSlice = rows.slice(startIndex, endIndex);
 
   useEffect(() => {
     if (!open) return;
@@ -74,20 +98,47 @@ export function FilterPill({
   useEffect(() => {
     if (!open) return;
     setQuery('');
-    setActive(0);
+    setScrollTop(0);
+    const currentValue = valueRef.current;
+    const selectedIdx = currentValue
+      ? optionsRef.current.findIndex((o) => o.value === currentValue) + 1
+      : 0;
+    const initialActive = selectedIdx > 0 ? selectedIdx : 0;
+    setActive(initialActive);
+
     const rect = rootRef.current?.getBoundingClientRect();
     if (rect) setAlignRight(rect.left + 304 > window.innerWidth - 12);
-    if (searchable) window.setTimeout(() => inputRef.current?.focus(), 0);
+
+    window.setTimeout(() => {
+      if (searchable) inputRef.current?.focus();
+      if (listRef.current && initialActive > 0) {
+        const targetTop = Math.max(0, initialActive * ROW_HEIGHT - VIEWPORT_HEIGHT / 2);
+        listRef.current.scrollTop = targetTop;
+        setScrollTop(targetTop);
+      }
+    }, 0);
   }, [open, searchable]);
 
   useEffect(() => {
     setActive(0);
+    setScrollTop(0);
+    if (listRef.current) listRef.current.scrollTop = 0;
   }, [query]);
 
-  useEffect(() => {
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-row="${active}"]`);
-    el?.scrollIntoView({ block: 'nearest' });
-  }, [active]);
+  function ensureActiveVisible(nextIndex: number) {
+    const el = listRef.current;
+    if (!el) return;
+    const itemTop = nextIndex * ROW_HEIGHT;
+    const itemBottom = itemTop + ROW_HEIGHT;
+    if (itemTop < el.scrollTop) {
+      el.scrollTop = itemTop;
+      setScrollTop(itemTop);
+    } else if (itemBottom > el.scrollTop + el.clientHeight) {
+      const nextTop = itemBottom - el.clientHeight;
+      el.scrollTop = nextTop;
+      setScrollTop(nextTop);
+    }
+  }
 
   function pick(next: string) {
     onChange(next);
@@ -97,14 +148,19 @@ export function FilterPill({
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActive((i) => Math.min(i + 1, totalRows - 1));
+      const next = Math.min(active + 1, totalRows - 1);
+      setActive(next);
+      ensureActiveVisible(next);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setActive((i) => Math.max(i - 1, 0));
+      const next = Math.max(active - 1, 0);
+      setActive(next);
+      ensureActiveVisible(next);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (active === 0) pick('');
-      else if (visible[active - 1]) pick(visible[active - 1].value);
+      const row = rows[active];
+      if (!row || row.isAll) pick('');
+      else if (row.option) pick(row.option.value);
     } else if (e.key === 'Escape') {
       setOpen(false);
     }
@@ -148,7 +204,7 @@ export function FilterPill({
           <>
             {options.length > 0 && (
               <span className="font-mono text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
-                {options.length}
+                {options.length.toLocaleString('pt-BR')}
               </span>
             )}
             <ChevronDown
@@ -175,68 +231,96 @@ export function FilterPill({
                 placeholder={`Buscar ${label.toLowerCase()}...`}
                 className="h-9 w-full bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400 dark:text-white"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           )}
 
-          <div ref={listRef} role="listbox" className="max-h-64 overflow-y-auto p-1">
-            <button
-              type="button"
-              data-row={0}
-              onMouseEnter={() => setActive(0)}
-              onClick={() => pick('')}
-              className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs ${
-                active === 0 ? 'bg-slate-100 dark:bg-white/[0.08]' : ''
-              }`}
-            >
-              <span className="font-medium text-slate-700 dark:text-slate-200">
-                {allLabel}{' '}
-                <span className="font-mono text-[10px] text-slate-400">({options.length})</span>
-              </span>
-              {!value && <Check className="h-3.5 w-3.5 text-slate-700 dark:text-white" />}
-            </button>
-
-            {visible.map((opt, i) => {
-              const row = i + 1;
-              const isSel = opt.value === value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  data-row={row}
-                  role="option"
-                  aria-selected={isSel}
-                  onMouseEnter={() => setActive(row)}
-                  onClick={() => pick(opt.value)}
-                  className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-xs ${
-                    active === row ? 'bg-slate-100 dark:bg-white/[0.08]' : ''
-                  }`}
-                >
-                  <span
-                    className={`min-w-0 flex-1 truncate ${
-                      isSel
-                        ? 'font-semibold text-slate-900 dark:text-white'
-                        : 'text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    {opt.label}
-                  </span>
-                  {opt.hint && (
-                    <span className="shrink-0 font-mono text-[10px] text-slate-400">{opt.hint}</span>
-                  )}
-                  {isSel && <Check className="h-3.5 w-3.5 shrink-0 text-slate-700 dark:text-white" />}
-                </button>
-              );
-            })}
-
-            {filtered.length === 0 && (
-              <p className="px-3 py-5 text-center text-xs text-slate-400">
+          <div
+            ref={listRef}
+            role="listbox"
+            onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+            className="overflow-y-auto p-1"
+            style={{ maxHeight: `${VIEWPORT_HEIGHT + 8}px` }}
+          >
+            {filtered.length === 0 && query.trim() ? (
+              <p className="px-3 py-6 text-center text-xs text-slate-400">
                 {loading ? 'Carregando...' : 'Nenhum resultado'}
               </p>
-            )}
-            {filtered.length > MAX_RENDERED_OPTIONS && (
-              <p className="px-3 py-2 text-center text-[11px] text-slate-400">
-                Exibindo {MAX_RENDERED_OPTIONS} de {filtered.length}. Digite para refinar.
-              </p>
+            ) : (
+              <div className="relative w-full" style={{ height: `${totalHeight}px` }}>
+                {visibleSlice.map((row, offset) => {
+                  const index = startIndex + offset;
+                  const top = index * ROW_HEIGHT;
+
+                  if (row.isAll) {
+                    return (
+                      <button
+                        key="__all__"
+                        type="button"
+                        role="option"
+                        aria-selected={!value}
+                        onMouseEnter={() => setActive(index)}
+                        onClick={() => pick('')}
+                        style={{ top: `${top}px`, height: `${ROW_HEIGHT}px` }}
+                        className={`absolute inset-x-0 flex items-center justify-between rounded-md px-2.5 text-left text-xs ${
+                          active === index ? 'bg-slate-100 dark:bg-white/[0.08]' : ''
+                        }`}
+                      >
+                        <span className="font-medium text-slate-700 dark:text-slate-200">
+                          {allLabel}{' '}
+                          <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                            ({filtered.length.toLocaleString('pt-BR')})
+                          </span>
+                        </span>
+                        {!value && <Check className="h-3.5 w-3.5 text-slate-700 dark:text-white" />}
+                      </button>
+                    );
+                  }
+
+                  const opt = row.option!;
+                  const isSel = opt.value === value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSel}
+                      onMouseEnter={() => setActive(index)}
+                      onClick={() => pick(opt.value)}
+                      style={{ top: `${top}px`, height: `${ROW_HEIGHT}px` }}
+                      className={`absolute inset-x-0 flex items-center justify-between gap-3 rounded-md px-2.5 text-left text-xs ${
+                        active === index ? 'bg-slate-100 dark:bg-white/[0.08]' : ''
+                      }`}
+                    >
+                      <span
+                        className={`min-w-0 flex-1 truncate ${
+                          isSel
+                            ? 'font-semibold text-slate-900 dark:text-white'
+                            : 'text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {opt.label}
+                      </span>
+                      {opt.hint && (
+                        <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                          {opt.hint}
+                        </span>
+                      )}
+                      {isSel && (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-slate-700 dark:text-white" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>
@@ -252,7 +336,6 @@ interface SegmentedProps<T extends string> {
   onChange: (value: T) => void;
 }
 
-/** Controle segmentado compacto (2 a 5 opções). */
 export function Segmented<T extends string>({ label, value, options, onChange }: SegmentedProps<T>) {
   return (
     <div className="inline-flex h-8 items-center gap-2">
@@ -322,7 +405,6 @@ export function ClearFiltersButton({ visible, onClick }: { visible: boolean; onC
   );
 }
 
-/** Barra de filtros: linha única que quebra naturalmente, sem grid nem células vazias. */
 export function FilterBar({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap items-center gap-2">{children}</div>;
 }

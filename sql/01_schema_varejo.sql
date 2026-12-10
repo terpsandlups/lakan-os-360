@@ -677,7 +677,6 @@ AS $$
       AND (p_grupo IS NULL OR p.grupo = p_grupo)
       AND (p_subgrupo IS NULL OR p.subgrupo = p_subgrupo)
       AND (p_marca IS NULL OR p.marca = p_marca)
-      AND (v_unidade IS NULL OR upper(coalesce(p.unidade, 'UN')) = v_unidade)
       AND (p_fornec IS NULL OR p.fornec = p_fornec)
       AND (p_status_classif IS NULL OR p.status_classif = p_status_classif)
       AND (
@@ -887,16 +886,13 @@ AS $$
       'fornecedores', coalesce((
         SELECT jsonb_agg(fornec ORDER BY fornec)
         FROM (
-          SELECT fornec
+          SELECT DISTINCT fornec
           FROM public.cad_produtos
           WHERE fornec IS NOT NULL AND fornec <> ''
             AND (p_dpto IS NULL OR dpto = p_dpto)
             AND (p_grupo IS NULL OR grupo = p_grupo)
             AND (p_subgrupo IS NULL OR subgrupo = p_subgrupo)
             AND (p_marca IS NULL OR marca = p_marca)
-          GROUP BY fornec
-          ORDER BY count(*) DESC, fornec ASC
-          LIMIT 250
         ) t
       ), '[]'::jsonb),
       'status_classifs', coalesce((
