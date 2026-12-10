@@ -7,6 +7,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Loader2,
+  LogOut,
   Moon,
   PackageX,
   ScanLine,
@@ -63,6 +64,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(Boolean(supabase));
   const [demoMode, setDemoMode] = useState(false);
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
 
   // Navigation & UI overlays
   const [activeTab, setActiveTab] = useState<ActiveTab>('catalogo');
@@ -167,8 +169,13 @@ export default function App() {
       setAuthLoading(false);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryMode(true);
+      } else if (event === 'SIGNED_OUT') {
+        setPasswordRecoveryMode(false);
+      }
     });
 
     return () => {
@@ -678,17 +685,28 @@ export default function App() {
     );
   }
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || passwordRecoveryMode) {
     return (
       <LoginPage
         theme={theme}
         onToggleTheme={toggleTheme}
         onEnterDemo={() => setDemoMode(true)}
+        initialMode={passwordRecoveryMode ? 'reset' : 'login'}
+        onPasswordUpdated={() => {
+          setPasswordRecoveryMode(false);
+          showToast('Senha atualizada com sucesso.');
+        }}
       />
     );
   }
 
   const userEmail = demoMode ? 'modo-demo@lakan.local' : (session?.user?.email ?? 'Operador');
+  const rawFullName = session?.user?.user_metadata?.full_name;
+  const userName = demoMode
+    ? 'Modo Demo'
+    : typeof rawFullName === 'string' && rawFullName.trim()
+      ? rawFullName.trim()
+      : undefined;
 
   return (
     <div className="flex min-h-screen w-full overflow-x-clip bg-slate-50 text-slate-900 dark:bg-surface-950 dark:text-slate-100">
@@ -701,6 +719,7 @@ export default function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
         userEmail={userEmail}
+        userName={userName}
         onLogout={() => void handleLogout()}
       />
 
@@ -773,14 +792,24 @@ export default function App() {
               </span>
             </button>
 
-            {/* Mobile Theme Toggle */}
+            {/* Mobile Theme Toggle & Logout */}
             <button
               type="button"
               onClick={toggleTheme}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 md:hidden dark:border-white/[0.1] dark:bg-surface-950 dark:text-slate-300"
               title="Alternar tema"
+              aria-label="Alternar tema"
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:text-rose-600 md:hidden dark:border-white/[0.1] dark:bg-surface-950 dark:text-slate-300 dark:hover:text-rose-400"
+              title={`Sair (${userEmail})`}
+              aria-label="Sair da conta"
+            >
+              <LogOut className="h-4 w-4" />
             </button>
           </div>
         </header>

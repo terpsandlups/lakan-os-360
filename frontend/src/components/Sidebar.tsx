@@ -19,6 +19,7 @@ interface SidebarProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   userEmail: string;
+  userName?: string;
   onLogout: () => void;
 }
 
@@ -36,8 +37,12 @@ export function Sidebar({
   theme,
   onToggleTheme,
   userEmail,
+  userName,
   onLogout,
 }: SidebarProps) {
+  const displayName =
+    userName?.trim() || (userEmail.includes('@') ? userEmail.split('@')[0] : userEmail);
+  const userInitial = (displayName[0] || 'O').toUpperCase();
   return (
     <>
       {/* Desktop Sidebar: compact rail on md-lg, labeled enterprise sidebar on xl+ */}
@@ -139,10 +144,10 @@ export function Sidebar({
           <div className="mt-1 hidden items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-slate-50/70 px-2 py-1.5 xl:flex dark:border-white/[0.06] dark:bg-surface-950/70">
             <div className="flex min-w-0 items-center gap-2" title={userEmail}>
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-200 font-mono text-[11px] font-bold uppercase text-slate-700 dark:bg-surface-800 dark:text-slate-200">
-                {(userEmail[0] || 'O').toUpperCase()}
+                {userInitial}
               </span>
               <span className="truncate text-xs font-medium text-slate-700 dark:text-slate-300">
-                {userEmail.includes('@') ? userEmail.split('@')[0] : userEmail}
+                {displayName}
               </span>
             </div>
             <button
